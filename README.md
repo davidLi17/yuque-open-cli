@@ -54,9 +54,9 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 Flags win over env vars, so a one-off `--token` override always works. Site roots are normalized (`/api/v2` is appended automatically); when unset, the host defaults to `https://www.yuque.com`.
 
-## Commands (33)
+## Commands (34)
 
-Each command maps to the [Yuque OpenAPI](https://www.yuque.com/yuque/developer/api) — the mapping is locked by a contract test against the vendored spec.
+Each command except `tool` maps to the [Yuque OpenAPI](https://www.yuque.com/yuque/developer/api) — the mapping is locked by a contract test against the vendored spec.
 
 | Category   | Command                              | Description                                                                        |
 | ---------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -93,8 +93,24 @@ Each command maps to the [Yuque OpenAPI](https://www.yuque.com/yuque/developer/a
 |            | `stats members <login>`              | Per-member statistics                                                              |
 |            | `stats books <login>`                | Per-book statistics                                                                |
 |            | `stats docs <login>`                 | Per-doc statistics                                                                 |
+| **Tools**  | `tool [name] [args]`                 | Call a yuque-mcp tool in-process, no MCP server needed                             |
 
 Books (知识库) accept either a numeric id or an `owner/slug` namespace everywhere. For data-table docs, `doc get` accepts `--page` and `--page-size` to page the content. Run `yuque <command> --help` for all flags.
+
+## Using yuque-mcp tools
+
+`yuque tool` runs the tools from [yuque-mcp](https://github.com/yuque/yuque-mcp-server) inside the CLI. Use it for what the commands above do not cover: YMD rich text, section edits, archiving a note by id, and creating a doc that is added to the TOC.
+
+```bash
+yuque tool                                  # list tools
+yuque tool update-doc --schema              # show a tool's arguments
+yuque tool get-doc '{"repo_id":"team/handbook","doc_id":"onboarding"}'
+yuque tool update-doc '{"repo_id":"team/handbook","doc_id":123}' --body-file draft.md
+```
+
+Arguments can also come from `--args-file <path>`; both file flags accept `-` for stdin. Results are always JSON on stdout. Tools never ask for confirmation, and requests are not retried.
+
+Six agent skills built on these tools are in [skills/](./skills), adapted from the official [Yuque AI Ecosystem](https://yuque.github.io/yuque-ecosystem/) skills to call the CLI instead of MCP.
 
 ## Output & scripting
 

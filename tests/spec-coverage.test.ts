@@ -49,6 +49,7 @@ const EXPECTED_LEAF_COMMANDS = [
   'resource get',
   'resource create',
   'resource update',
+  'tool',
 ].sort();
 
 function collectLeafCommands(command: Command, prefix: string[] = []): string[] {
@@ -117,7 +118,10 @@ describe('spec coverage contract', () => {
 
   it('every leaf command traces back to a spec operation', () => {
     const mapped = new Set(mappedCommands());
-    const orphans = registeredLeaves.filter((commandPath) => !mapped.has(commandPath));
+    // `tool` bridges to yuque-mcp, whose own contract tests pin its operations.
+    const orphans = registeredLeaves.filter(
+      (commandPath) => commandPath !== 'tool' && !mapped.has(commandPath)
+    );
     expect(orphans).toEqual([]);
   });
 });

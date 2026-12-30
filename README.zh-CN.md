@@ -54,9 +54,9 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 命令行参数优先于环境变量，随手 `--token` 覆盖一次总是生效。站点地址会自动规范化（自动补 `/api/v2`）；不设置时默认 `https://www.yuque.com`。
 
-## 命令列表（33 个）
+## 命令列表（34 个）
 
-每条命令都对应[语雀 OpenAPI](https://www.yuque.com/yuque/developer/api) —— 映射关系由契约测试锁定在内置规格文件上。
+除 `tool` 外，每条命令都对应[语雀 OpenAPI](https://www.yuque.com/yuque/developer/api) —— 映射关系由契约测试锁定在内置规格文件上。
 
 | 分类       | 命令                                 | 说明                                                               |
 | ---------- | ------------------------------------ | ------------------------------------------------------------------ |
@@ -93,8 +93,24 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 |            | `stats members <login>`              | 成员维度统计                                                       |
 |            | `stats books <login>`                | 知识库维度统计                                                     |
 |            | `stats docs <login>`                 | 文档维度统计                                                       |
+| **工具**   | `tool [name] [args]`                 | 直接调用 yuque-mcp 的工具，无需启动 MCP 服务                       |
 
 知识库参数在所有命令中都同时接受数字 id 和 `owner/slug` 路径。对于数据表文档，`doc get` 接受 `--page` 和 `--page-size` 对正文进行分页。各命令的完整参数见 `yuque <命令> --help`。
+
+## 调用 yuque-mcp 工具
+
+`yuque tool` 在 CLI 内直接运行 [yuque-mcp](https://github.com/yuque/yuque-mcp-server) 的工具，用来补上面命令没有覆盖的能力：YMD 富文本读写、按小节编辑、只凭 id 归档小记、新建文档并自动加入目录。
+
+```bash
+yuque tool                                  # 列出工具
+yuque tool update-doc --schema              # 查看某个工具的参数
+yuque tool get-doc '{"repo_id":"team/handbook","doc_id":"onboarding"}'
+yuque tool update-doc '{"repo_id":"team/handbook","doc_id":123}' --body-file draft.md
+```
+
+参数也可以用 `--args-file <path>` 从文件读取；两个文件参数都支持用 `-` 读标准输入。结果始终以 JSON 输出到标准输出。工具不会要求确认，请求也不会自动重试。
+
+[skills/](./skills) 里有 6 个基于这些工具的 Agent Skill，改自 官方[语雀 AI 生态](https://yuque.github.io/yuque-ecosystem/)的 Skill，调用方式由 MCP 换成了 CLI。
 
 ## 输出与脚本化
 

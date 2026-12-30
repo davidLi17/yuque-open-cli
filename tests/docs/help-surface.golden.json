@@ -925,6 +925,38 @@
       ]
     },
     {
+      "path": "tool",
+      "description": "Call a yuque-mcp tool directly, without an MCP server (no name: list tools)",
+      "arguments": [
+        {
+          "name": "name",
+          "required": false,
+          "description": "tool name, e.g. get-doc",
+          "variadic": false
+        },
+        {
+          "name": "args",
+          "required": false,
+          "description": "tool arguments as a JSON object",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--args-file <path>",
+          "description": "read the JSON arguments from a file (- for stdin)"
+        },
+        {
+          "flags": "--body-file <path>",
+          "description": "read the \"body\" argument from a file (- for stdin)"
+        },
+        {
+          "flags": "--schema",
+          "description": "print the JSON schema of the tool arguments and exit"
+        }
+      ]
+    },
+    {
       "path": "user groups",
       "description": "List the groups a user belongs to",
       "arguments": [

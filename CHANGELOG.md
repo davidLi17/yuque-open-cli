@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added `yuque tool [name] [args]`, which runs the yuque-mcp tools in-process:
+  YMD rich text, section edits, note archiving, and TOC-aware doc creation.
+
 ## 1.2.0
 
 - Added `note list/get/create/update` for Yuque notes (小记), including
