@@ -63,6 +63,8 @@ const EXPECTED_LEAF_COMMANDS = [
   'web status',
   'web login',
   'web stacks',
+  'web stack-move',
+  'web book-common',
   'tool',
 ].sort();
 
@@ -149,6 +151,8 @@ describe('spec coverage contract', () => {
       'web status',
       'web login',
       'web stacks',
+      'web stack-move',
+      'web book-common',
     ]);
     const orphans = registeredLeaves.filter(
       (commandPath) =>

@@ -36,12 +36,17 @@ bin.ts → cli.ts (commander program, error → exit code)
 - `src/commands/search.ts` — `registerSearchCommands` registers typed doc/book search and maps the book surface name to the API's `repo` value.
 - `src/commands/stats.ts` — `registerStatsCommands` registers aggregate/member/book/doc statistics, filters, sorting, and page draining.
 - `src/commands/toc.ts` — `registerTocCommands` registers TOC tree reads and cross-field-validated node updates.
+- `src/commands/catalog.ts` — `registerCatalogCommands` registers web-session catalog list/move/copy/rename/remove/pin/trash/recycles/restore/export and resumable `batch-move` commands.
 - `src/commands/tool.ts` — `registerToolCommands` registers `tool`: argument/body file input, schema output, and yuque-mcp error mapping.
+- `src/commands/web.ts` — `registerWebCommands` registers web-session status, `--agree-terms`-gated QR login capture, book stack listing, safe stack move/reorder, and common-used toggles.
 - `src/mcp-tools.ts` — registry of the bundled yuque-mcp tools and CLI-to-MCP name mapping; loaded lazily by `tool`. It imports `yuque-mcp/dist` internals, so the dependency is pinned to an exact version; run the tool tests after bumping it.
 - `src/commands/user.ts` — `registerUserCommands` registers current-user and user-group reads with role filtering and pagination.
-- `src/client/http.ts` — the only HTTP exit; adds auth/base URL/timeout, normalizes errors, retries 429 for every method, and retries 502/503/504 or network failures only for GET.
-- `src/client/api/` — thin domain wrappers: `YuqueHttp` is the first argument, typed `ApiEnvelope` responses are awaited, and `res.data` is returned.
+- `src/client/http.ts` — the only HTTP exit for Open API v2 calls; adds auth/base URL/timeout, normalizes errors, retries 429 for every method, and retries 502/503/504 or network failures only for GET.
+- `src/client/ego-browser.ts` — web-session transport via local `ego-browser` / ego lite; opens an isolated task space per command, reads CSRF token strictly in-page without exporting/printing cookies, and supports `--agree-terms`-gated QR capture.
+- `src/client/api/` — thin domain wrappers: `YuqueHttp` (or `BrowserSession` for `catalog.ts` / `web.ts`) is the first argument, responses are unwrapped or returned verbatim for full `--json` pass-through.
 - `src/client/api/book.ts` — book owner collection and id-or-namespace item API wrappers.
+- `src/client/api/catalog.ts` — web-session catalog, copy, rename, remove, pin, recycle-bin trash/list/restore, and Markdown export wrappers.
+- `src/client/api/web.ts` — web-session user status, book stack listing, relative-order-preserving stack move/reorder helper, and common-used quick-link wrappers.
 - `src/client/api/doc.ts` — document CRUD, global-id lookup, and published-version API wrappers.
 - `src/client/api/group.ts` — group-member list/update/remove API wrappers.
 - `src/client/api/note.ts` — note CRUD-without-delete wrappers, including the create and double-wrapped update response quirks.
@@ -64,10 +69,10 @@ bin.ts → cli.ts (commander program, error → exit code)
 
 ## Contracts & locks
 
-- Command surface, except the `tool` bridge, is **locked 1:1 against `spec/yuque-openapi.yaml`** by `tests/spec-coverage.test.ts`; adding/renaming a command or refreshing the spec requires a deliberate mapping update.
+- Command surface, except the `tool` bridge and the web-session `catalog` / `web` groups, is **locked 1:1 against `spec/yuque-openapi.yaml`** by `tests/spec-coverage.test.ts`; adding/renaming a command or refreshing the spec requires a deliberate mapping update.
 - Both READMEs are locked by `tests/docs/command-surface-docs.test.ts` for the exact heading count and exact registered leaf-command set; keep README.md and README.zh-CN.md strictly isomorphic.
 - Exit codes are stable and scripts may rely on them: `0 success · 1 API/unknown error · 2 usage error · 3 auth error · 4 not found · 5 rate limited` (`src/errors.ts`).
-- All HTTP goes through `src/client/http.ts`, except `yuque tool`, which uses the yuque-mcp client; command handlers never call axios directly.
+- All HTTP goes through `src/client/http.ts`, except `yuque tool` (which uses the yuque-mcp client) and `yuque catalog` / `yuque web` (which run web-session requests inside ego lite via `src/client/ego-browser.ts`); command handlers never call axios directly.
 - Human output goes through `src/output.ts`; `--json` prints the complete unprojected payload returned by the API wrapper.
 - `npm run check` is the merge gate and matches CI: lint, format check, generated-type drift check, typecheck, coverage-enforced unit tests, one build, dist smoke, then functional e2e.
 - New or changed commands need always-on mock-server coverage in `tests/e2e/`, not only unit coverage; see `tests/e2e/README.md` for the optional real-API gates.

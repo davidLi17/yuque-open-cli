@@ -6,11 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CliError, YuqueError, exitCodeForStatus } from '../../src/errors.js';
 import { registerWebCommands } from '../../src/commands/web.js';
 import type {
+  BrowserHttpMethod,
   BrowserResponse,
   BrowserSession,
   CaptureQrFn,
   OpenSessionFn,
 } from '../../src/client/ego-browser.js';
+
+interface RecordedCall {
+  method: BrowserHttpMethod;
+  path: string;
+  body?: unknown;
+}
 
 function createFakeProgram(openSession: OpenSessionFn, captureQr?: CaptureQrFn) {
   const program = new Command('yuque');
@@ -39,14 +46,18 @@ let stdout: string;
 let stderr: string;
 let closeCount: number;
 let qrCalls: number;
+let calls: RecordedCall[];
 
 function makeSession(
-  handler: (method: 'GET' | 'PUT', path: string) => Promise<BrowserResponse>
+  handler: (method: BrowserHttpMethod, path: string, body?: unknown) => Promise<BrowserResponse>
 ): OpenSessionFn {
   return ({ host }) => {
     const session: BrowserSession = {
       host,
-      request: (method, path) => handler(method, path),
+      request: (method, path, body) => {
+        calls.push({ method, path, body });
+        return handler(method, path, body);
+      },
       close: () => {
         closeCount += 1;
         return Promise.resolve();
@@ -62,6 +73,7 @@ beforeEach(() => {
   stderr = '';
   closeCount = 0;
   qrCalls = 0;
+  calls = [];
   vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
     stdout += String(chunk);
     return true;
@@ -78,6 +90,31 @@ afterEach(() => {
 });
 
 describe('web commands', () => {
+  const sampleStacks = [
+    {
+      id: 100,
+      name: 'Default',
+      rank: 0,
+      is_default: true,
+      books: [
+        { id: 1, name: 'Keep A' },
+        { id: 2, name: 'Keep B' },
+        { id: 10, name: 'Test 1' },
+        { id: 11, name: 'Test 2' },
+      ],
+    },
+    {
+      id: 200,
+      name: 'Target',
+      rank: 1,
+      is_default: null,
+      books: [
+        { id: 20, name: 'Other X' },
+        { id: 21, name: 'Other Y' },
+      ],
+    },
+  ];
+
   it('checks login status without printing sensitive fields or cookies', async () => {
     const run = createFakeProgram(
       makeSession(() =>
@@ -155,27 +192,156 @@ describe('web commands', () => {
   });
 
   it('lists book stacks in compact table and --json modes', async () => {
-    const stacks = [
-      { id: 1, name: 'Default', rank: 0, is_default: true, books: [{ id: 10 }, { id: 11 }] },
-    ];
     const run = createFakeProgram(
       makeSession(() =>
         Promise.resolve({
           status: 200,
           url: 'https://www.yuque.com/api/mine/book_stacks',
           contentType: 'application/json',
-          json: { data: stacks },
+          json: { data: sampleStacks },
         })
       )
     );
 
     expect(await run(['web', 'stacks'])).toBe(0);
     expect(stdout).toContain('Default');
-    expect(stdout).toContain('2');
+    expect(stdout).toContain('4');
     expect(closeCount).toBe(1);
 
     stdout = '';
     expect(await run(['web', 'stacks', '--json'])).toBe(0);
-    expect(JSON.parse(stdout)).toEqual(stacks);
+    expect(JSON.parse(stdout)).toEqual(sampleStacks);
+  });
+
+  it('moves and reorders books in stacks while preserving every other book order', async () => {
+    const run = createFakeProgram(
+      makeSession((method, path) => {
+        if (method === 'GET' && path === '/api/mine/book_stacks') {
+          return Promise.resolve({
+            status: 200,
+            url: `https://www.yuque.com${path}`,
+            contentType: 'application/json',
+            json: { data: sampleStacks },
+          });
+        }
+        return Promise.resolve({
+          status: 200,
+          url: `https://www.yuque.com${path}`,
+          contentType: 'application/json',
+          json: {},
+        });
+      })
+    );
+
+    // Cross-stack move to end
+    expect(await run(['web', 'stack-move', '10', '200'])).toBe(0);
+    expect(calls[1]).toEqual({
+      method: 'PUT',
+      path: '/api/mine/book_stack/move',
+      body: {
+        sourceStackId: 100,
+        targetStackId: 200,
+        sourceBookIds: [1, 2, 11],
+        targetBookIds: [20, 21, 10],
+      },
+    });
+
+    // Same-stack reorder with --before
+    calls = [];
+    expect(await run(['web', 'stack-move', '11', '100', '--before', '10'])).toBe(0);
+    expect(calls[1]).toEqual({
+      method: 'PUT',
+      path: '/api/mine/book_stack/move',
+      body: {
+        sourceStackId: 100,
+        targetStackId: 100,
+        sourceBookIds: [1, 2, 11, 10],
+        targetBookIds: [1, 2, 11, 10],
+      },
+    });
+
+    // Same-stack reorder with --after
+    calls = [];
+    expect(await run(['web', 'stack-move', '10', '100', '--after', '11'])).toBe(0);
+    expect(calls[1].body).toEqual({
+      sourceStackId: 100,
+      targetStackId: 100,
+      sourceBookIds: [1, 2, 11, 10],
+      targetBookIds: [1, 2, 11, 10],
+    });
+
+    // Same-stack reorder with --position
+    calls = [];
+    expect(await run(['web', 'stack-move', '11', '100', '--position', '0'])).toBe(0);
+    expect(calls[1].body).toEqual({
+      sourceStackId: 100,
+      targetStackId: 100,
+      sourceBookIds: [11, 1, 2, 10],
+      targetBookIds: [11, 1, 2, 10],
+    });
+
+    // Validation errors
+    expect(await run(['web', 'stack-move', '10', '100', '--before', '1', '--after', '2'])).toBe(2);
+    expect(await run(['web', 'stack-move', '999', '100'])).toBe(4);
+    expect(await run(['web', 'stack-move', '10', '999'])).toBe(4);
+    expect(await run(['web', 'stack-move', '10', '200', '--before', '999'])).toBe(2);
+  });
+
+  it('adds and removes books in common-used list', async () => {
+    const run = createFakeProgram(
+      makeSession((method, path) => {
+        if (method === 'GET' && path === '/api/mine/book_stacks') {
+          return Promise.resolve({
+            status: 200,
+            url: `https://www.yuque.com${path}`,
+            contentType: 'application/json',
+            json: { data: sampleStacks },
+          });
+        }
+        return Promise.resolve({
+          status: 200,
+          url: `https://www.yuque.com${path}`,
+          contentType: 'application/json',
+          json: { data: true },
+        });
+      })
+    );
+
+    expect(await run(['web', 'book-common', '10'])).toBe(0);
+    expect(calls[1]).toEqual({
+      method: 'POST',
+      path: '/api/quick_links',
+      body: {
+        title: 'Test 1',
+        url: '/go/book/10',
+        target_id: 10,
+        type: 'Book',
+        target_type: 'Book',
+        ref_id: 'dashboard_books',
+      },
+    });
+
+    calls = [];
+    expect(await run(['web', 'book-common', '10', '--title', 'Custom'])).toBe(0);
+    expect(calls[0]).toEqual({
+      method: 'POST',
+      path: '/api/quick_links',
+      body: {
+        title: 'Custom',
+        url: '/go/book/10',
+        target_id: 10,
+        type: 'Book',
+        target_type: 'Book',
+        ref_id: 'dashboard_books',
+      },
+    });
+
+    calls = [];
+    expect(await run(['web', 'book-common', '10', '--remove'])).toBe(0);
+    expect(calls[0]).toEqual({
+      method: 'DELETE',
+      path: '/api/quick_links',
+      body: { target_id: 10, target_type: 'Book' },
+    });
   });
 });

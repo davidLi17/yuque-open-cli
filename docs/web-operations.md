@@ -44,8 +44,9 @@
 | 知识库重命名 / 改简介与可见性 | `PUT /api/books/<book_id>` `{ name }` | `book update` 已支持 | 官方 CLI 已支持 | 网页接口实测 200 |
 | 权限 / 成员管理 | `/r/<login>/<book-slug>/collaborators` | 团队成员管理见 `group member *` | 不封装 | 单库协作者细粒度权限不在目录整理范围内 |
 | 知识库统计 | `/r/<login>/<book-slug>/statistics` | 团队统计见 `stats *` | 官方 CLI 已覆盖团队级 | 单库统计为付费会员功能，本次不封装 |
-| 设为常用 / 取消常用 | 列表页菜单项（读取 `/api/mine/common_used`） | 不支持 | 本次不封装写入 | 会影响用户真实常用列表，未对真实账号执行写入 |
-| 移动到分组 / 分组管理 / 排序 | 读取 `/api/mine/book_stacks` | 不支持 | 仅只读查看（`yuque web stacks`） | 会改动用户真实知识库列表页的全局分组与顺序，无法隔离到两个测试库，按要求不执行写入 |
+| 设为常用 / 取消常用 | `POST /api/quick_links`（添加）、`DELETE /api/quick_links` `{ target_id, target_type: "Book" }`（移出） | 不支持 | 新封装：`yuque web book-common` | 实测 200，仅对测试库执行并已恢复 |
+| 移动到分组 / 分组内排序 | `PUT /api/mine/book_stack/move` `{ sourceStackId, targetStackId, sourceBookIds, targetBookIds }` | 不支持 | 新封装：`yuque web stack-move` | 实测 200；先读当前分组并提交完整数组，仅移动目标库，保持其他库相对顺序不变 |
+| 新建 / 改名 / 删除分组 | 分组管理操作 | 不支持 | 不封装 | 明确排除，本次未新建任何分组 |
 | 删除知识库 | 不可逆操作 | `book delete` 已存在（需确认） | 网页命令不封装 | 明确要求不封装删除知识库 |
 
 ## 四、登录状态与扫码登录

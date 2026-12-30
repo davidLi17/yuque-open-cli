@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Added `yuque catalog` web-session commands via `ego-browser` (no API token,
+  cookies never exported/saved/printed): `list`, `move` (with `--mode
+  child|sibling` mapped to `prependChild` / `moveAfter`), `copy`, `rename`,
+  `remove`, `pin` (incl. `--clear`), `trash` (soft delete to recycle bin,
+  requires `--yes`), `recycles`, `restore`, `export` (Markdown), and resumable
+  `batch-move` (`--dry-run`, JSONL per-item log, resume, stop on failure/429).
+- Added `yuque web` commands: `status` (minimal user identity), `login` (saves
+  WeChat QR image, gated behind `--agree-terms`), `stacks` (read-only),
+  `stack-move` (moves or reorders a book while preserving every other book's
+  relative order), and `book-common` (add or `--remove` common-used books).
+- Added `docs/web-operations.md` (web UI operation inventory) and
+  `skills/yuque-web/SKILL.md` (agent command-selection guide).
 - Added `yuque tool [name] [args]`, which runs the yuque-mcp tools in-process:
   YMD rich text, section edits, note archiving, and TOC-aware doc creation.
 

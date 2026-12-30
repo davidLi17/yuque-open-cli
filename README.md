@@ -8,7 +8,7 @@ A scriptable toolkit for the [Yuque (语雀)](https://www.yuque.com/) Open API �
 
 [![CI][ci-image]][ci-url] [![npm version][npm-image]][npm-url] [![npm downloads][download-image]][download-url] [![License][license-image]][license-url]
 
-[Quick Start](#quick-start) · [Commands](#commands-48) · [Scripting](#output--scripting) · [Troubleshooting](#troubleshooting) · [中文文档](./README.zh-CN.md)
+[Quick Start](#quick-start) · [Commands](#commands-50) · [Scripting](#output--scripting) · [Troubleshooting](#troubleshooting) · [中文文档](./README.zh-CN.md)
 
 </div>
 
@@ -54,7 +54,7 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 Flags win over env vars, so a one-off `--token` override always works. Site roots are normalized (`/api/v2` is appended automatically); when unset, the host defaults to `https://www.yuque.com`.
 
-## Commands (48)
+## Commands (50)
 
 Each command except `tool`, `catalog *`, and `web *` maps to the [Yuque OpenAPI](https://www.yuque.com/yuque/developer/api) — the mapping is locked by a contract test against the vendored spec.
 
@@ -100,6 +100,8 @@ Each command except `tool`, `catalog *`, and `web *` maps to the [Yuque OpenAPI]
 | **Web**    | `web status`                         | Check ego lite web login status (minimal identity output)                          |
 |            | `web login`                          | Save WeChat login QR code image when logged out (requires `--agree-terms`)         |
 |            | `web stacks`                         | List personal book stacks/groups (read-only)                                       |
+|            | `web stack-move <book-id> <target-stack-id>` | Move or reorder a book across/within stacks (preserves other books)       |
+|            | `web book-common <book-id>`          | Add or `--remove` a book from the common-used list                                 |
 | **Groups** | `group members <login>`              | List members of a group                                                            |
 |            | `group member set <login> <user>`    | Add a member or change their role                                                  |
 |            | `group member remove <login> <user>` | Remove a member — asks for confirmation                                            |
@@ -134,6 +136,10 @@ The official Open API does not cover cross-book moves, copies, pins, recycle bin
 yuque web status
 yuque web login --qr login-qr.png --agree-terms
 yuque web stacks
+yuque web stack-move 87149374 41161165
+yuque web stack-move 87149374 39229542 --before 87149375
+yuque web book-common 87149374
+yuque web book-common 87149374 --remove
 yuque catalog list 87149257
 yuque catalog move 58402406 ZEkZnErf8R1FsAse --target-book 56684116 --target-uuid <uuid> --mode sibling --with-children
 yuque catalog copy 87149374 8UcLQjOb3n_9B2Lf --target-book 87149375

@@ -1313,6 +1313,29 @@
       "options": []
     },
     {
+      "path": "web book-common",
+      "description": "Add or remove a book from the dashboard common-used list",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "numeric book id",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--remove",
+          "description": "remove from common-used list instead of adding",
+          "defaultValue": false
+        },
+        {
+          "flags": "--title <name>",
+          "description": "book title (defaults to name from book stacks when adding)"
+        }
+      ]
+    },
+    {
       "path": "web login",
       "description": "Save the WeChat login QR code image when logged out (requires --agree-terms)",
       "arguments": [],
@@ -1325,6 +1348,38 @@
         {
           "flags": "--qr <path>",
           "description": "output path for the WeChat login QR code PNG image"
+        }
+      ]
+    },
+    {
+      "path": "web stack-move",
+      "description": "Move a book to a stack or reorder it inside its stack (preserves other books)",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "numeric book id to move or reorder",
+          "variadic": false
+        },
+        {
+          "name": "target-stack-id",
+          "required": true,
+          "description": "numeric target stack id (same stack id to reorder in place)",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--after <book-id>",
+          "description": "place after this book id in the target stack"
+        },
+        {
+          "flags": "--before <book-id>",
+          "description": "place before this book id in the target stack"
+        },
+        {
+          "flags": "--position <index>",
+          "description": "0-based target index in the target stack"
         }
       ]
     },

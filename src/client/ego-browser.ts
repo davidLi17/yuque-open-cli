@@ -58,10 +58,12 @@ export interface BrowserRequestOptions {
   rawText?: boolean;
 }
 
+export type BrowserHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
 export interface BrowserSession {
   readonly host: string;
   request(
-    method: 'GET' | 'PUT',
+    method: BrowserHttpMethod,
     path: string,
     body?: unknown,
     options?: BrowserRequestOptions
@@ -278,7 +280,7 @@ try {
 
 function buildRequestScript(
   spaceName: string,
-  method: 'GET' | 'PUT',
+  method: BrowserHttpMethod,
   path: string,
   body: unknown,
   timeoutMs: number,

@@ -1,8 +1,15 @@
 import { Command } from 'commander';
 import { resolveHost, resolveTimeoutMs } from '../config.js';
-import { UsageError } from '../errors.js';
+import { UsageError, YuqueError } from '../errors.js';
 import { printJson, printOk, printTable } from '../output.js';
-import { getWebAuthStatus, listBookStacks } from '../client/api/web.js';
+import {
+  addBookCommonUsed,
+  computeStackMovePayload,
+  getWebAuthStatus,
+  listBookStacks,
+  moveBookInStacks,
+  removeBookCommonUsed,
+} from '../client/api/web.js';
 import {
   captureEgoLoginQr,
   openEgoBrowserSession,
@@ -21,6 +28,31 @@ interface WebLoginOptions {
   agreeTerms?: boolean;
 }
 
+interface StackMoveCmdOptions {
+  before?: string;
+  after?: string;
+  position?: string;
+}
+
+interface BookCommonCmdOptions {
+  title?: string;
+  remove?: boolean;
+}
+
+function parsePositiveInt(raw: string, label: string): number {
+  if (!/^\d+$/.test(raw) || Number(raw) <= 0) {
+    throw new UsageError(`${label} must be a positive integer, got "${raw}"`);
+  }
+  return Number(raw);
+}
+
+function parseNonNegativeInt(raw: string, label: string): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new UsageError(`${label} must be a non-negative integer, got "${raw}"`);
+  }
+  return Number(raw);
+}
+
 export function registerWebCommands(
   program: Command,
   deps: { openSession?: OpenSessionFn; captureQr?: CaptureQrFn } = {}
@@ -30,7 +62,7 @@ export function registerWebCommands(
 
   const web = program
     .command('web')
-    .description('Web-session status, QR login, and read-only book stack listing via ego-browser');
+    .description('Web-session status, QR login, and book stack commands via ego-browser');
 
   const status = web
     .command('status')
@@ -110,6 +142,115 @@ export function registerWebCommands(
           { key: 'rank', header: 'RANK', format: (s) => String(s.rank ?? '') },
           { key: 'is_default', header: 'DEFAULT', format: (s) => (s.is_default ? 'yes' : '') },
         ]);
+      } finally {
+        await session.close();
+      }
+    });
+
+  const stackMove = web
+    .command('stack-move')
+    .description('Move a book to a stack or reorder it inside its stack (preserves other books)')
+    .argument('<book-id>', 'numeric book id to move or reorder')
+    .argument('<target-stack-id>', 'numeric target stack id (same stack id to reorder in place)')
+    .option('--before <book-id>', 'place before this book id in the target stack')
+    .option('--after <book-id>', 'place after this book id in the target stack')
+    .option('--position <index>', '0-based target index in the target stack')
+    .action(async (bookIdArg: string, targetStackIdArg: string) => {
+      const bookId = parsePositiveInt(bookIdArg, '<book-id>');
+      const targetStackId = parsePositiveInt(targetStackIdArg, '<target-stack-id>');
+      const localOpts = stackMove.opts<StackMoveCmdOptions>();
+      const globalOpts = stackMove.optsWithGlobals<GlobalWebOptions>();
+
+      const placementFlags = [localOpts.before, localOpts.after, localOpts.position].filter(
+        (v) => v !== undefined
+      );
+      if (placementFlags.length > 1) {
+        throw new UsageError('--before, --after, and --position are mutually exclusive');
+      }
+      const beforeBookId =
+        localOpts.before === undefined ? undefined : parsePositiveInt(localOpts.before, '--before');
+      const afterBookId =
+        localOpts.after === undefined ? undefined : parsePositiveInt(localOpts.after, '--after');
+      const position =
+        localOpts.position === undefined
+          ? undefined
+          : parseNonNegativeInt(localOpts.position, '--position');
+
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
+      try {
+        const currentStacks = await listBookStacks(session);
+        const payload = computeStackMovePayload(currentStacks, {
+          bookId,
+          targetStackId,
+          beforeBookId,
+          afterBookId,
+          position,
+        });
+        await moveBookInStacks(session, payload);
+        if (globalOpts.json) {
+          printJson(payload);
+          return;
+        }
+        const index = payload.targetBookIds.indexOf(bookId);
+        if (payload.sourceStackId === payload.targetStackId) {
+          printOk(`Reordered book ${bookId} inside stack ${targetStackId} -> index ${index}`);
+        } else {
+          printOk(
+            `Moved book ${bookId} from stack ${payload.sourceStackId} -> stack ${targetStackId} (index ${index})`
+          );
+        }
+      } finally {
+        await session.close();
+      }
+    });
+
+  const bookCommon = web
+    .command('book-common')
+    .description('Add or remove a book from the dashboard common-used list')
+    .argument('<book-id>', 'numeric book id')
+    .option('--title <name>', 'book title (defaults to name from book stacks when adding)')
+    .option('--remove', 'remove from common-used list instead of adding', false)
+    .action(async (bookIdArg: string) => {
+      const bookId = parsePositiveInt(bookIdArg, '<book-id>');
+      const localOpts = bookCommon.opts<BookCommonCmdOptions>();
+      const globalOpts = bookCommon.optsWithGlobals<GlobalWebOptions>();
+
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
+      try {
+        if (localOpts.remove) {
+          const result = await removeBookCommonUsed(session, bookId);
+          if (globalOpts.json) {
+            printJson(result);
+            return;
+          }
+          printOk(`Removed book ${bookId} from common-used list`);
+          return;
+        }
+
+        let title = localOpts.title?.trim();
+        if (!title) {
+          const currentStacks = await listBookStacks(session);
+          const found = currentStacks
+            .flatMap((stack) => stack.books ?? [])
+            .find((book) => book.id === bookId);
+          if (!found || typeof found.name !== 'string' || found.name.trim() === '') {
+            throw new YuqueError(`Book ${bookId} not found in stacks — pass --title <name>`, 404);
+          }
+          title = found.name;
+        }
+
+        const result = await addBookCommonUsed(session, bookId, title);
+        if (globalOpts.json) {
+          printJson(result);
+          return;
+        }
+        printOk(`Added book ${bookId} (${title}) to common-used list`);
       } finally {
         await session.close();
       }

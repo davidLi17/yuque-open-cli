@@ -20,6 +20,8 @@ Official Yuque Open API (`YUQUE_TOKEN`) handles normal doc reading, writing, sea
 | Check web login status | `yuque web status` | Web session (`ego-browser`) |
 | Save WeChat login QR code (when logged out) | `yuque web login --qr <path> --agree-terms` | Web session (`ego-browser`) |
 | View personal book groups (read-only) | `yuque web stacks` | Web session (`ego-browser`) |
+| Move book to a stack or reorder inside a stack (preserves other books) | `yuque web stack-move <book-id> <target-stack-id> [--before <id> \| --after <id> \| --position <n>]` | Web session (`ego-browser`) |
+| Add or remove book from common-used list | `yuque web book-common <book-id> [--title <name>] [--remove]` | Web session (`ego-browser`) |
 | List catalog nodes (uuid, level, parent, doc_id) | `yuque catalog list <book-id>` | Web session (`ego-browser`) |
 | Move one doc (same or cross-book, child or sibling) | `yuque catalog move <book-id> <node-uuid> [--target-book <id>] [--target-uuid <uuid>] [--mode child\|sibling] [--with-children]` | Web session (`ego-browser`) |
 | Batch move from JSON manifest (dry-run, resume, stop-on-fail) | `yuque catalog batch-move <manifest> [--dry-run] [--results <path>] [--delay <ms>]` | Web session (`ego-browser`) |
@@ -40,7 +42,8 @@ Official Yuque Open API (`YUQUE_TOKEN`) handles normal doc reading, writing, sea
 
 ## Safety Rules
 
-- `catalog trash` moves to the recycle bin only and requires `--yes` in non-interactive shells. Permanent delete, emptying the recycle bin, and deleting books are intentionally not wrapped.
+- `catalog trash` moves to the recycle bin only and requires `--yes` in non-interactive shells. Permanent delete, emptying the recycle bin, deleting books, and creating/renaming/deleting book stacks are intentionally not wrapped.
+- `web stack-move` always fetches the current stack order first and repositions only the target book, keeping every other book's relative order intact.
 - `web login` requires explicit `--agree-terms` confirmation from the user before saving the QR code. Never pass `--agree-terms` without the user's confirmation.
 - Exit codes: `0` success, `1` error or ego-browser unavailable, `2` usage/validation error, `3` not logged in or CAPTCHA required, `4` not found, `5` rate limited (`429`).
 - When exit code is `3` (not logged in or verification), stop and tell the user to scan the QR code or complete verification in ego lite directly.

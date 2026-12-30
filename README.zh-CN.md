@@ -8,7 +8,7 @@
 
 [![CI][ci-image]][ci-url] [![npm version][npm-image]][npm-url] [![npm downloads][download-image]][download-url] [![License][license-image]][license-url]
 
-[快速开始](#快速开始) · [命令列表](#命令列表48-个) · [脚本化](#输出与脚本化) · [常见问题](#常见问题) · [English](./README.md)
+[快速开始](#快速开始) · [命令列表](#命令列表50-个) · [脚本化](#输出与脚本化) · [常见问题](#常见问题) · [English](./README.md)
 
 </div>
 
@@ -54,7 +54,7 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 命令行参数优先于环境变量，随手 `--token` 覆盖一次总是生效。站点地址会自动规范化（自动补 `/api/v2`）；不设置时默认 `https://www.yuque.com`。
 
-## 命令列表（48 个）
+## 命令列表（50 个）
 
 除 `tool`、`catalog *` 和 `web *` 外，每条命令都对应[语雀 OpenAPI](https://www.yuque.com/yuque/developer/api) —— 映射关系由契约测试锁定在内置规格文件上。
 
@@ -100,6 +100,8 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 | **网页登录** | `web status`                       | 检查 ego lite 中的语雀网页登录状态（精简身份输出）                 |
 |            | `web login`                          | 未登录时保存微信扫码登录二维码（须显式传 `--agree-terms`）         |
 |            | `web stacks`                         | 只读查看个人知识库分组                                             |
+|            | `web stack-move <book-id> <target-stack-id>` | 移动知识库到分组或在分组内调整顺序（保持其他库相对顺序）  |
+|            | `web book-common <book-id>`          | 将知识库设为常用或移出常用（`--remove`）                           |
 | **团队**   | `group members <login>`              | 列出团队成员                                                       |
 |            | `group member set <login> <user>`    | 添加成员或调整角色                                                 |
 |            | `group member remove <login> <user>` | 移除成员 —— 需要确认                                               |
@@ -134,6 +136,10 @@ yuque tool update-doc '{"repo_id":"team/handbook","doc_id":123}' --body-file dra
 yuque web status
 yuque web login --qr login-qr.png --agree-terms
 yuque web stacks
+yuque web stack-move 87149374 41161165
+yuque web stack-move 87149374 39229542 --before 87149375
+yuque web book-common 87149374
+yuque web book-common 87149374 --remove
 yuque catalog list 87149257
 yuque catalog move 58402406 ZEkZnErf8R1FsAse --target-book 56684116 --target-uuid <uuid> --mode sibling --with-children
 yuque catalog copy 87149374 8UcLQjOb3n_9B2Lf --target-book 87149375
