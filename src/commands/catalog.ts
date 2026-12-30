@@ -1,9 +1,23 @@
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { Command } from 'commander';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { Command, Option } from 'commander';
 import { resolveHost, resolveTimeoutMs } from '../config.js';
+import { confirmDestructive } from '../confirm.js';
 import { CliError, UsageError, YuqueError, exitCodeForStatus } from '../errors.js';
 import { printJson, printOk, printTable } from '../output.js';
-import { listCatalogNodes, moveCatalogNode } from '../client/api/catalog.js';
+import {
+  MOVE_MODE_TO_ACTION,
+  copyCatalogNode,
+  exportDocMarkdown,
+  listCatalogNodes,
+  listRecycleItems,
+  moveCatalogNode,
+  removeCatalogNode,
+  renameCatalogNode,
+  restoreRecycleItem,
+  setBookPinnedDocs,
+  trashCatalogNode,
+  type MoveMode,
+} from '../client/api/catalog.js';
 import {
   openEgoBrowserSession,
   type CatalogMoveRequest,
@@ -17,11 +31,41 @@ interface GlobalWebOptions {
   json?: boolean;
 }
 
-interface CatalogMoveOptions {
+interface PlacementOptions {
   targetBook?: string;
   targetUuid?: string;
+  mode?: MoveMode;
   action?: string;
   withChildren?: boolean;
+}
+
+interface RenameOptions {
+  docId?: string;
+}
+
+interface PinOptions {
+  clear?: boolean;
+}
+
+interface TrashOptions {
+  yes?: boolean;
+  withChildren?: boolean;
+}
+
+interface RecyclesOptions {
+  query?: string;
+  limit?: string;
+  offset?: string;
+}
+
+interface RestoreOptions {
+  targetUuid?: string;
+  mode?: MoveMode;
+  action?: string;
+}
+
+interface ExportOptions {
+  out?: string;
 }
 
 interface BatchMoveOptions {
@@ -68,6 +112,12 @@ function requireNonEmpty(raw: string, label: string): string {
     throw new UsageError(`${label} must be a non-empty string`);
   }
   return trimmed;
+}
+
+function resolveAction(mode: MoveMode | undefined, action: string | undefined): string {
+  if (action !== undefined) return requireNonEmpty(action, '--action');
+  if (mode !== undefined) return MOVE_MODE_TO_ACTION[mode];
+  return MOVE_MODE_TO_ACTION.child;
 }
 
 function normalizePositiveIntField(value: unknown, field: string, index: number): number {
@@ -125,7 +175,13 @@ export function parseBatchManifest(filePath: string): BatchMoveItem[] {
       targetUuid = obj.target_uuid.trim();
     }
 
-    let action = 'prependChild';
+    let action: string | undefined;
+    if (obj.mode !== undefined) {
+      if (obj.mode !== 'child' && obj.mode !== 'sibling') {
+        throw new UsageError(`manifest item #${index + 1}: "mode" must be "child" or "sibling"`);
+      }
+      action = MOVE_MODE_TO_ACTION[obj.mode];
+    }
     if (obj.action !== undefined) {
       if (typeof obj.action !== 'string' || obj.action.trim() === '') {
         throw new UsageError(`manifest item #${index + 1}: "action" must be a non-empty string`);
@@ -171,7 +227,7 @@ export function parseBatchManifest(filePath: string): BatchMoveItem[] {
         book_id: bookId,
         node_uuid: nodeUuid,
         target_uuid: targetUuid,
-        action,
+        action: action ?? MOVE_MODE_TO_ACTION.child,
         target_book_id: targetBookId,
         with_children: withChildren,
         insert_to_catalog: insertToCatalog,
@@ -253,6 +309,45 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function addPlacementOptions(cmd: Command): Command {
+  return cmd
+    .option('--target-book <id>', 'target book numeric id (defaults to source <book-id>)')
+    .option('--target-uuid <uuid>', 'target group or doc uuid (omit for book root)')
+    .addOption(
+      new Option(
+        '--mode <mode>',
+        'placement relative to --target-uuid: child (prependChild) or sibling (moveAfter)'
+      ).choices(['child', 'sibling'])
+    )
+    .option('--action <action>', 'explicit API action override (prependChild, moveAfter, ...)')
+    .option('--with-children', 'also include child nodes (default: false)', false);
+}
+
+function buildMovePayload(
+  bookId: number,
+  nodeUuid: string,
+  localOpts: PlacementOptions
+): CatalogMoveRequest {
+  const targetBookId =
+    localOpts.targetBook === undefined
+      ? bookId
+      : parsePositiveInt(localOpts.targetBook, '--target-book');
+  const targetUuid =
+    localOpts.targetUuid === undefined
+      ? null
+      : requireNonEmpty(localOpts.targetUuid, '--target-uuid');
+  const action = resolveAction(localOpts.mode, localOpts.action);
+  return {
+    book_id: bookId,
+    node_uuid: nodeUuid,
+    target_uuid: targetUuid,
+    action,
+    target_book_id: targetBookId,
+    with_children: Boolean(localOpts.withChildren),
+    insert_to_catalog: true,
+  };
+}
+
 export function registerCatalogCommands(
   program: Command,
   deps: { openSession?: OpenSessionFn; sleepFn?: (ms: number) => Promise<void> } = {}
@@ -262,7 +357,7 @@ export function registerCatalogCommands(
 
   const catalog = program
     .command('catalog')
-    .description('Read and move book catalog nodes via ego-browser web login (no API token)');
+    .description('Manage book catalogs and recycle bins via ego-browser web login (no API token)');
 
   const list = catalog
     .command('list')
@@ -271,10 +366,10 @@ export function registerCatalogCommands(
     .action(async (bookIdArg: string) => {
       const bookId = parsePositiveInt(bookIdArg, '<book-id>');
       const opts = list.optsWithGlobals<GlobalWebOptions>();
-      const host = resolveHost(opts.host);
-      const timeoutMs = resolveTimeoutMs(opts.timeout);
-
-      const session = await openSession({ host, timeoutMs });
+      const session = await openSession({
+        host: resolveHost(opts.host),
+        timeoutMs: resolveTimeoutMs(opts.timeout),
+      });
       try {
         const nodes = await listCatalogNodes(session, bookId);
         if (opts.json) {
@@ -287,58 +382,334 @@ export function registerCatalogCommands(
       }
     });
 
-  const move = catalog
-    .command('move')
-    .description('Move a single catalog node to another book or parent node')
-    .argument('<book-id>', 'source book numeric id')
-    .argument('<node-uuid>', 'source catalog node uuid (from `yuque catalog list`)')
-    .option('--target-book <id>', 'target book numeric id (defaults to source <book-id>)')
-    .option('--target-uuid <uuid>', 'target group or doc uuid (omit to move to book root)')
-    .option('--action <action>', 'move action (default: prependChild)', 'prependChild')
-    .option('--with-children', 'also move child nodes (default: false)', false)
-    .action(async (bookIdArg: string, nodeUuidArg: string) => {
+  const move = addPlacementOptions(
+    catalog
+      .command('move')
+      .description('Move a catalog node to another book or position')
+      .argument('<book-id>', 'source book numeric id')
+      .argument('<node-uuid>', 'source catalog node uuid (from `yuque catalog list`)')
+  );
+  move.action(async (bookIdArg: string, nodeUuidArg: string) => {
+    const bookId = parsePositiveInt(bookIdArg, '<book-id>');
+    const nodeUuid = requireNonEmpty(nodeUuidArg, '<node-uuid>');
+    const localOpts = move.opts<PlacementOptions>();
+    const globalOpts = move.optsWithGlobals<GlobalWebOptions>();
+    const payload = buildMovePayload(bookId, nodeUuid, localOpts);
+
+    const session = await openSession({
+      host: resolveHost(globalOpts.host),
+      timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+    });
+    try {
+      const result = await moveCatalogNode(session, payload);
+      if (globalOpts.json) {
+        printJson(result);
+        return;
+      }
+      const movedIds = result.meta?.docIds;
+      const idSuffix =
+        Array.isArray(movedIds) && movedIds.length > 0 ? ` (docIds: ${movedIds.join(', ')})` : '';
+      const targetDesc =
+        payload.target_uuid === null
+          ? `book ${payload.target_book_id} root`
+          : `book ${payload.target_book_id} ${payload.action} ${payload.target_uuid}`;
+      printOk(`Moved ${nodeUuid} -> ${targetDesc}${idSuffix}`);
+    } finally {
+      await session.close();
+    }
+  });
+
+  const copy = addPlacementOptions(
+    catalog
+      .command('copy')
+      .description('Copy a catalog node (within or across books)')
+      .argument('<book-id>', 'source book numeric id')
+      .argument('<node-uuid>', 'source catalog node uuid')
+  );
+  copy.action(async (bookIdArg: string, nodeUuidArg: string) => {
+    const bookId = parsePositiveInt(bookIdArg, '<book-id>');
+    const nodeUuid = requireNonEmpty(nodeUuidArg, '<node-uuid>');
+    const localOpts = copy.opts<PlacementOptions>();
+    const globalOpts = copy.optsWithGlobals<GlobalWebOptions>();
+    const payload = buildMovePayload(bookId, nodeUuid, localOpts);
+
+    const session = await openSession({
+      host: resolveHost(globalOpts.host),
+      timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+    });
+    try {
+      const result = await copyCatalogNode(session, payload);
+      if (globalOpts.json) {
+        printJson(result);
+        return;
+      }
+      const copiedIds = result.meta?.docIds;
+      const idSuffix =
+        Array.isArray(copiedIds) && copiedIds.length > 0
+          ? ` (docIds: ${copiedIds.join(', ')})`
+          : '';
+      printOk(`Copied ${nodeUuid} -> book ${payload.target_book_id}${idSuffix}`);
+    } finally {
+      await session.close();
+    }
+  });
+
+  const rename = catalog
+    .command('rename')
+    .description('Rename a catalog node (doc or group title)')
+    .argument('<book-id>', 'numeric Yuque book id')
+    .argument('<node-uuid>', 'catalog node uuid')
+    .argument('<title>', 'new title')
+    .option('--doc-id <id>', 'numeric doc id (recommended when renaming a DOC node)')
+    .action(async (bookIdArg: string, nodeUuidArg: string, titleArg: string) => {
       const bookId = parsePositiveInt(bookIdArg, '<book-id>');
       const nodeUuid = requireNonEmpty(nodeUuidArg, '<node-uuid>');
-      const localOpts = move.opts<CatalogMoveOptions>();
-      const globalOpts = move.optsWithGlobals<GlobalWebOptions>();
+      const title = requireNonEmpty(titleArg, '<title>');
+      const localOpts = rename.opts<RenameOptions>();
+      const globalOpts = rename.optsWithGlobals<GlobalWebOptions>();
+      const docId =
+        localOpts.docId === undefined ? undefined : parsePositiveInt(localOpts.docId, '--doc-id');
 
-      const targetBookId =
-        localOpts.targetBook === undefined
-          ? bookId
-          : parsePositiveInt(localOpts.targetBook, '--target-book');
-      const targetUuid =
-        localOpts.targetUuid === undefined
-          ? null
-          : requireNonEmpty(localOpts.targetUuid, '--target-uuid');
-      const action = requireNonEmpty(localOpts.action ?? 'prependChild', '--action');
-
-      const host = resolveHost(globalOpts.host);
-      const timeoutMs = resolveTimeoutMs(globalOpts.timeout);
-      const payload: CatalogMoveRequest = {
-        book_id: bookId,
-        node_uuid: nodeUuid,
-        target_uuid: targetUuid,
-        action,
-        target_book_id: targetBookId,
-        with_children: Boolean(localOpts.withChildren),
-        insert_to_catalog: true,
-      };
-
-      const session = await openSession({ host, timeoutMs });
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
       try {
-        const result = await moveCatalogNode(session, payload);
+        const result = await renameCatalogNode(session, { bookId, nodeUuid, title, docId });
         if (globalOpts.json) {
           printJson(result);
           return;
         }
-        const movedIds = result.meta?.docIds;
-        const idSuffix =
-          Array.isArray(movedIds) && movedIds.length > 0 ? ` (docIds: ${movedIds.join(', ')})` : '';
-        const targetDesc =
-          targetUuid === null
-            ? `book ${targetBookId} root`
-            : `book ${targetBookId} target ${targetUuid}`;
-        printOk(`Moved ${nodeUuid} from book ${bookId} to ${targetDesc}${idSuffix}`);
+        printOk(`Renamed ${nodeUuid} -> ${title}`);
+      } finally {
+        await session.close();
+      }
+    });
+
+  const remove = catalog
+    .command('remove')
+    .description('Remove a node from the catalog (keeps the doc in All Docs)')
+    .argument('<book-id>', 'numeric Yuque book id')
+    .argument('<node-uuid>', 'catalog node uuid')
+    .action(async (bookIdArg: string, nodeUuidArg: string) => {
+      const bookId = parsePositiveInt(bookIdArg, '<book-id>');
+      const nodeUuid = requireNonEmpty(nodeUuidArg, '<node-uuid>');
+      const globalOpts = remove.optsWithGlobals<GlobalWebOptions>();
+
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
+      try {
+        const result = await removeCatalogNode(session, bookId, nodeUuid);
+        if (globalOpts.json) {
+          printJson(result);
+          return;
+        }
+        printOk(`Removed ${nodeUuid} from book ${bookId} catalog`);
+      } finally {
+        await session.close();
+      }
+    });
+
+  const pin = catalog
+    .command('pin')
+    .description("Replace a book's pinned doc list (or --clear to unpin all)")
+    .argument('<book-id>', 'numeric Yuque book id')
+    .argument('[doc-ids...]', 'numeric doc ids to pin')
+    .option('--clear', 'clear all pinned docs', false)
+    .action(async (bookIdArg: string, docIdArgs: string[]) => {
+      const bookId = parsePositiveInt(bookIdArg, '<book-id>');
+      const localOpts = pin.opts<PinOptions>();
+      const globalOpts = pin.optsWithGlobals<GlobalWebOptions>();
+      if (localOpts.clear && docIdArgs.length > 0) {
+        throw new UsageError('--clear cannot be combined with <doc-ids>');
+      }
+      if (!localOpts.clear && docIdArgs.length === 0) {
+        throw new UsageError('pass one or more <doc-ids>, or use --clear to unpin all');
+      }
+      const pinnedDocIds = localOpts.clear
+        ? []
+        : docIdArgs.map((raw) => parsePositiveInt(raw, '<doc-id>'));
+
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
+      try {
+        const result = await setBookPinnedDocs(session, bookId, pinnedDocIds);
+        if (globalOpts.json) {
+          printJson(result);
+          return;
+        }
+        printOk(
+          pinnedDocIds.length === 0
+            ? `Cleared pinned docs for book ${bookId}`
+            : `Pinned ${pinnedDocIds.length} doc(s) in book ${bookId}: ${pinnedDocIds.join(', ')}`
+        );
+      } finally {
+        await session.close();
+      }
+    });
+
+  const trash = catalog
+    .command('trash')
+    .description('Move a catalog doc to the recycle bin (not permanent delete; requires --yes)')
+    .argument('<book-id>', 'numeric Yuque book id')
+    .argument('<node-uuid>', 'catalog node uuid')
+    .option('--with-children', 'also move child nodes to recycle bin (default: false)', false)
+    .option('--yes', 'skip confirmation prompt', false)
+    .action(async (bookIdArg: string, nodeUuidArg: string) => {
+      const bookId = parsePositiveInt(bookIdArg, '<book-id>');
+      const nodeUuid = requireNonEmpty(nodeUuidArg, '<node-uuid>');
+      const localOpts = trash.opts<TrashOptions>();
+      const globalOpts = trash.optsWithGlobals<GlobalWebOptions>();
+
+      await confirmDestructive(
+        `move node ${nodeUuid} in book ${bookId} to recycle bin`,
+        Boolean(localOpts.yes)
+      );
+
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
+      try {
+        const result = await trashCatalogNode(
+          session,
+          bookId,
+          nodeUuid,
+          Boolean(localOpts.withChildren)
+        );
+        if (globalOpts.json) {
+          printJson(result);
+          return;
+        }
+        const ids = result.meta?.deletedDocIds;
+        const suffix = Array.isArray(ids) && ids.length > 0 ? ` (docIds: ${ids.join(', ')})` : '';
+        printOk(`Moved ${nodeUuid} to recycle bin in book ${bookId}${suffix}`);
+      } finally {
+        await session.close();
+      }
+    });
+
+  const recycles = catalog
+    .command('recycles')
+    .description('List items in a book recycle bin')
+    .argument('<book-id>', 'numeric Yuque book id')
+    .option('--query <q>', 'search keyword', '')
+    .option('--limit <n>', 'page size (default: 50)', '50')
+    .option('--offset <n>', 'offset (default: 0)', '0')
+    .action(async (bookIdArg: string) => {
+      const bookId = parsePositiveInt(bookIdArg, '<book-id>');
+      const localOpts = recycles.opts<RecyclesOptions>();
+      const globalOpts = recycles.optsWithGlobals<GlobalWebOptions>();
+      const limit = parsePositiveInt(localOpts.limit ?? '50', '--limit');
+      const offset = parseNonNegativeInt(localOpts.offset ?? '0', '--offset');
+
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
+      try {
+        const result = await listRecycleItems(session, bookId, {
+          query: localOpts.query ?? '',
+          limit,
+          offset,
+        });
+        if (globalOpts.json) {
+          printJson(result);
+          return;
+        }
+        const items = result.data?.data ?? [];
+        printTable(items, [
+          { key: 'id', header: 'RECYCLE_ID' },
+          { key: 'target_id', header: 'DOC_ID' },
+          { key: 'title', header: 'TITLE', format: (r) => String(r.params?.doc?.title ?? '') },
+          { key: 'created_at', header: 'DELETED_AT', format: (r) => String(r.created_at ?? '') },
+        ]);
+      } finally {
+        await session.close();
+      }
+    });
+
+  const restore = catalog
+    .command('restore')
+    .description('Restore an item from a book recycle bin into the catalog')
+    .argument('<book-id>', 'numeric Yuque book id')
+    .argument('<recycle-id>', 'recycle item id (from `yuque catalog recycles`)')
+    .option('--target-uuid <uuid>', 'target node uuid (omit for book root)')
+    .addOption(
+      new Option('--mode <mode>', 'placement relative to --target-uuid').choices([
+        'child',
+        'sibling',
+      ])
+    )
+    .option('--action <action>', 'explicit API action override (prependChild, moveAfter, ...)')
+    .action(async (bookIdArg: string, recycleIdArg: string) => {
+      const bookId = parsePositiveInt(bookIdArg, '<book-id>');
+      const recycleId = parsePositiveInt(recycleIdArg, '<recycle-id>');
+      const localOpts = restore.opts<RestoreOptions>();
+      const globalOpts = restore.optsWithGlobals<GlobalWebOptions>();
+      const targetNodeUuid =
+        localOpts.targetUuid === undefined
+          ? null
+          : requireNonEmpty(localOpts.targetUuid, '--target-uuid');
+      const action = resolveAction(localOpts.mode, localOpts.action);
+
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
+      try {
+        const result = await restoreRecycleItem(session, {
+          bookId,
+          recycleId,
+          targetNodeUuid,
+          action,
+        });
+        if (globalOpts.json) {
+          printJson(result);
+          return;
+        }
+        printOk(`Restored recycle item ${recycleId} into book ${bookId}`);
+      } finally {
+        await session.close();
+      }
+    });
+
+  const exp = catalog
+    .command('export')
+    .description('Export a document as Markdown via the web export route')
+    .argument('<book-path>', 'owner/book-slug path, e.g. david_li/cli-test-book-1')
+    .argument('<doc-slug>', 'document slug')
+    .option('--out <path>', 'write markdown to a file instead of stdout')
+    .action(async (bookPathArg: string, docSlugArg: string) => {
+      const bookPath = requireNonEmpty(bookPathArg, '<book-path>');
+      const docSlug = requireNonEmpty(docSlugArg, '<doc-slug>');
+      const localOpts = exp.opts<ExportOptions>();
+      const globalOpts = exp.optsWithGlobals<GlobalWebOptions>();
+
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
+      try {
+        const markdown = await exportDocMarkdown(session, bookPath, docSlug);
+        if (localOpts.out) {
+          writeFileSync(localOpts.out, markdown, 'utf8');
+          if (globalOpts.json) {
+            printJson({ out: localOpts.out, bytes: Buffer.byteLength(markdown, 'utf8') });
+            return;
+          }
+          printOk(`Saved ${Buffer.byteLength(markdown, 'utf8')} bytes to ${localOpts.out}`);
+          return;
+        }
+        if (globalOpts.json) {
+          printJson({ book_path: bookPath, slug: docSlug, markdown });
+          return;
+        }
+        process.stdout.write(markdown);
       } finally {
         await session.close();
       }
@@ -349,8 +720,8 @@ export function registerCatalogCommands(
     .description('Batch move catalog nodes from a JSON manifest with dry-run and resume')
     .argument('<manifest>', 'path to JSON array manifest of move items')
     .option('--results <path>', 'JSONL results file path (default: <manifest>.results.jsonl)')
-    .option('--dry-run', 'print planned requests without executing moves', false)
-    .option('--delay <ms>', 'delay in ms between consecutive moves (default: 0)', '0')
+    .option('--dry-run', 'print planned count without executing moves', false)
+    .option('--delay <ms>', 'delay in ms between consecutive moves', '0')
     .action(async (manifestArg: string) => {
       const localOpts = batchMove.opts<BatchMoveOptions>();
       const globalOpts = batchMove.optsWithGlobals<GlobalWebOptions>();
@@ -381,27 +752,7 @@ export function registerCatalogCommands(
           return;
         }
         printOk(
-          `Dry run: ${pending.length} to move, ${skipped.length} already completed, ${items.length} total`
-        );
-        printTable(
-          pending.map((item) => ({
-            index: item.index + 1,
-            key: item.key,
-            book_id: item.request.book_id,
-            node_uuid: item.request.node_uuid,
-            target_book_id: item.request.target_book_id,
-            target_uuid: item.request.target_uuid ?? '',
-            with_children: String(item.request.with_children),
-          })),
-          [
-            { key: 'index', header: '#' },
-            { key: 'key', header: 'KEY' },
-            { key: 'book_id', header: 'BOOK' },
-            { key: 'node_uuid', header: 'NODE_UUID' },
-            { key: 'target_book_id', header: 'TARGET_BOOK' },
-            { key: 'target_uuid', header: 'TARGET_UUID' },
-            { key: 'with_children', header: 'CHILDREN' },
-          ]
+          `Dry run: ${pending.length} pending, ${skipped.length} skipped, ${items.length} total`
         );
         return;
       }
@@ -421,13 +772,14 @@ export function registerCatalogCommands(
           printJson(summary);
           return;
         }
-        printOk(`Nothing to move: all ${items.length} items are already completed`);
+        printOk(`0 moved, ${skipped.length} skipped, 0 failed`);
         return;
       }
 
-      const host = resolveHost(globalOpts.host);
-      const timeoutMs = resolveTimeoutMs(globalOpts.timeout);
-      const session = await openSession({ host, timeoutMs });
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
       let succeeded = 0;
 
       try {
@@ -488,10 +840,7 @@ export function registerCatalogCommands(
             }
 
             throw new CliError(
-              `Batch move stopped at item #${item.index + 1}/${items.length} (key=${item.key}, ` +
-                `book=${item.request.book_id}, node=${item.request.node_uuid}, target_book=${item.request.target_book_id}): ` +
-                `${info.message}. Succeeded: ${succeeded}, skipped: ${skipped.length}, remaining: ${remaining}. ` +
-                `Results saved to ${resultsPath}; re-run the same command to resume.`,
+              `Stopped at #${item.index + 1}/${items.length} (${item.key}): ${info.message} | ok=${succeeded} skipped=${skipped.length} failed=1 remaining=${remaining} | results=${resultsPath}`,
               info.exitCode
             );
           }
@@ -514,8 +863,6 @@ export function registerCatalogCommands(
         printJson(summary);
         return;
       }
-      printOk(
-        `Batch move complete: ${succeeded} moved, ${skipped.length} skipped, ${items.length} total (results: ${resultsPath})`
-      );
+      printOk(`${succeeded} moved, ${skipped.length} skipped, 0 failed (results: ${resultsPath})`);
     });
 }

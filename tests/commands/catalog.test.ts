@@ -339,7 +339,7 @@ describe('catalog batch-move', () => {
     expect(calls.map((c) => (c.body as { node_uuid: string }).node_uuid)).toEqual(['n1', 'n2']);
     expect(sleepCalls).toEqual([50]);
     expect(closeCount).toBe(1);
-    expect(stderr).toContain('item #2/3');
+    expect(stderr).toContain('#2/3');
     expect(stderr).toContain('1:n2');
     expect(stderr).toContain('too many requests');
 
@@ -383,7 +383,7 @@ describe('catalog batch-move', () => {
 
     expect(await run2(['catalog', 'batch-move', manifestPath, '--results', resultsPath])).toBe(0);
     expect(calls.map((c) => (c.body as { node_uuid: string }).node_uuid)).toEqual(['n2', 'n3']);
-    expect(stdout).toContain('2 moved, 1 skipped, 3 total');
+    expect(stdout).toContain('2 moved, 1 skipped, 0 failed');
     expect(closeCount).toBe(1);
 
     // Third run: everything completed -> does not even open browser.
@@ -391,7 +391,7 @@ describe('catalog batch-move', () => {
     stdout = '';
     expect(await run2(['catalog', 'batch-move', manifestPath, '--results', resultsPath])).toBe(0);
     expect(openCount).toBe(0);
-    expect(stdout).toContain('already completed');
+    expect(stdout).toContain('0 moved, 3 skipped, 0 failed');
   });
 
   it('rejects duplicate keys and corrupted results JSONL with exit 2', async () => {
@@ -410,5 +410,198 @@ describe('catalog batch-move', () => {
     expect(await run(['catalog', 'batch-move', goodManifest, '--results', badResults])).toBe(2);
     expect(stderr).toContain('corrupted JSONL');
     expect(openCount).toBe(0);
+  });
+});
+
+describe('extended catalog commands', () => {
+  it('maps --mode sibling to moveAfter and --mode child to prependChild', async () => {
+    const run = createFakeProgram(
+      makeSession(() =>
+        Promise.resolve({
+          status: 200,
+          url: 'https://www.yuque.com/api/catalog_nodes/move',
+          contentType: 'application/json',
+          json: { meta: { docIds: [] }, data: [] },
+        })
+      )
+    );
+
+    expect(
+      await run(['catalog', 'move', '1', 'n1', '--target-uuid', 't1', '--mode', 'sibling'])
+    ).toBe(0);
+    expect(calls[0].body).toMatchObject({ action: 'moveAfter', target_uuid: 't1' });
+
+    expect(
+      await run(['catalog', 'move', '1', 'n1', '--target-uuid', 't1', '--mode', 'child'])
+    ).toBe(0);
+    expect(calls[1].body).toMatchObject({ action: 'prependChild', target_uuid: 't1' });
+  });
+
+  it('supports copy, rename, remove, and pin/--clear', async () => {
+    const run = createFakeProgram(
+      makeSession(() =>
+        Promise.resolve({
+          status: 200,
+          url: 'https://www.yuque.com/api/catalog_nodes',
+          contentType: 'application/json',
+          json: { meta: { docIds: [99], deletedDocIds: [] }, data: [] },
+        })
+      )
+    );
+
+    expect(
+      await run([
+        'catalog',
+        'copy',
+        '10',
+        'u1',
+        '--target-book',
+        '20',
+        '--mode',
+        'sibling',
+        '--target-uuid',
+        'u2',
+      ])
+    ).toBe(0);
+    expect(calls[0]).toEqual({
+      method: 'PUT',
+      path: '/api/catalog_nodes/copy',
+      body: {
+        book_id: 10,
+        node_uuid: 'u1',
+        target_uuid: 'u2',
+        action: 'moveAfter',
+        target_book_id: 20,
+        with_children: false,
+        insert_to_catalog: true,
+      },
+    });
+
+    expect(await run(['catalog', 'rename', '10', 'u1', 'New Name', '--doc-id', '77'])).toBe(0);
+    expect(calls[1]).toEqual({
+      method: 'PUT',
+      path: '/api/catalog_nodes',
+      body: {
+        book_id: 10,
+        format: 'list',
+        node_uuid: 'u1',
+        action: 'edit',
+        title: 'New Name',
+        doc_id: 77,
+      },
+    });
+
+    expect(await run(['catalog', 'remove', '10', 'u1'])).toBe(0);
+    expect(calls[2]).toEqual({
+      method: 'PUT',
+      path: '/api/catalog_nodes',
+      body: { book_id: 10, format: 'list', node_uuid: 'u1', action: 'remove' },
+    });
+
+    expect(await run(['catalog', 'pin', '10', '1', '2'])).toBe(0);
+    expect(calls[3]).toEqual({
+      method: 'PUT',
+      path: '/api/books/10',
+      body: { pinned_doc_ids: [1, 2] },
+    });
+
+    expect(await run(['catalog', 'pin', '10', '--clear'])).toBe(0);
+    expect(calls[4]).toEqual({
+      method: 'PUT',
+      path: '/api/books/10',
+      body: { pinned_doc_ids: [] },
+    });
+
+    expect(await run(['catalog', 'pin', '10'])).toBe(2);
+    expect(await run(['catalog', 'pin', '10', '1', '--clear'])).toBe(2);
+  });
+
+  it('requires --yes for trash and supports recycles + restore', async () => {
+    const run = createFakeProgram(
+      makeSession((_method, path) => {
+        if (path.startsWith('/api/books/10/recycles?')) {
+          return Promise.resolve({
+            status: 200,
+            url: `https://www.yuque.com${path}`,
+            contentType: 'application/json',
+            json: {
+              data: {
+                data: [
+                  {
+                    id: 500,
+                    target_id: 88,
+                    book_id: 10,
+                    created_at: '2026-12-30T09:00:00.000Z',
+                    params: { doc: { title: 'Deleted Doc' } },
+                  },
+                ],
+              },
+            },
+          });
+        }
+        return Promise.resolve({
+          status: 200,
+          url: `https://www.yuque.com${path}`,
+          contentType: 'application/json',
+          json: { meta: { deletedDocIds: [88] }, data: {} },
+        });
+      })
+    );
+
+    expect(await run(['catalog', 'trash', '10', 'u1'])).toBe(2);
+    expect(openCount).toBe(0);
+    expect(stderr).toContain('--yes');
+
+    expect(await run(['catalog', 'trash', '10', 'u1', '--yes'])).toBe(0);
+    expect(calls[0]).toEqual({
+      method: 'PUT',
+      path: '/api/catalog_nodes',
+      body: {
+        book_id: 10,
+        format: 'list',
+        node_uuid: 'u1',
+        action: 'destroyWithChildren',
+        has_child: false,
+      },
+    });
+
+    stdout = '';
+    expect(await run(['catalog', 'recycles', '10'])).toBe(0);
+    expect(stdout).toContain('500');
+    expect(stdout).toContain('Deleted Doc');
+
+    expect(
+      await run(['catalog', 'restore', '10', '500', '--mode', 'sibling', '--target-uuid', 'u9'])
+    ).toBe(0);
+    expect(calls[2]).toEqual({
+      method: 'PUT',
+      path: '/api/books/10/recycles/500/restore',
+      body: { target_node_uuid: 'u9', action: 'moveAfter', insert_to_catalog: true },
+    });
+  });
+
+  it('exports markdown to stdout or --out file', async () => {
+    const run = createFakeProgram(
+      makeSession(() =>
+        Promise.resolve({
+          status: 200,
+          url: 'https://www.yuque.com/u/b/s/markdown',
+          contentType: 'text/markdown; charset=utf-8',
+          text: '# Hello\n\nBody\n',
+        })
+      )
+    );
+
+    expect(await run(['catalog', 'export', 'u/b', 's'])).toBe(0);
+    expect(stdout).toBe('# Hello\n\nBody\n');
+    expect(calls[0].path).toBe(
+      '/u/b/s/markdown?attachment=true&latexcode=false&anchor=false&linebreak=false'
+    );
+
+    const outPath = join(dir, 'doc.md');
+    stdout = '';
+    expect(await run(['catalog', 'export', 'u/b', 's', '--out', outPath])).toBe(0);
+    expect(readFileSync(outPath, 'utf8')).toBe('# Hello\n\nBody\n');
+    expect(stdout).toContain(outPath);
   });
 });

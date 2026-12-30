@@ -10,6 +10,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 import {
   EGO_RESULT_MARKER,
+  captureEgoLoginQr,
   defaultRunEgoScript,
   detectAuthOrCaptcha,
   isCaptchaUrl,
@@ -17,6 +18,9 @@ import {
   openEgoBrowserSession,
   type EgoScriptResult,
 } from '../../src/client/ego-browser.js';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AuthError } from '../../src/errors.js';
 
 function makeFakeChild() {
@@ -195,5 +199,51 @@ describe('ego-browser helpers', () => {
       ok: true,
       url: 'https://www.yuque.com/',
     });
+  });
+
+  it('guards login QR capture behind agreeTerms and saves PNG bytes from fake runner', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yuque-qr-'));
+    const qrPath = join(dir, 'login.png');
+    try {
+      const runner = vi.fn((): Promise<EgoScriptResult> =>
+        Promise.resolve({
+          ok: true,
+          kind: 'qr_saved',
+          qrDataBase64: Buffer.from('fake-png-bytes').toString('base64'),
+        })
+      );
+
+      await expect(
+        captureEgoLoginQr(
+          { host: 'https://www.yuque.com', qrPath, agreeTerms: false, timeoutMs: 5000 },
+          runner
+        )
+      ).rejects.toThrow(/--agree-terms/);
+      expect(runner).not.toHaveBeenCalled();
+      expect(existsSync(qrPath)).toBe(false);
+
+      const saved = await captureEgoLoginQr(
+        { host: 'https://www.yuque.com', qrPath, agreeTerms: true, timeoutMs: 5000 },
+        runner
+      );
+      expect(saved).toEqual({ status: 'qr_saved', qrPath });
+      expect(readFileSync(qrPath, 'utf8')).toBe('fake-png-bytes');
+
+      const alreadyRunner = vi.fn((): Promise<EgoScriptResult> =>
+        Promise.resolve({
+          ok: true,
+          kind: 'already_logged_in',
+          url: 'https://www.yuque.com/dashboard',
+        })
+      );
+      await expect(
+        captureEgoLoginQr(
+          { host: 'https://www.yuque.com', qrPath, agreeTerms: true, timeoutMs: 5000 },
+          alreadyRunner
+        )
+      ).resolves.toEqual({ status: 'already_logged_in', url: 'https://www.yuque.com/dashboard' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

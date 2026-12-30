@@ -51,7 +51,18 @@ const EXPECTED_LEAF_COMMANDS = [
   'resource update',
   'catalog list',
   'catalog move',
+  'catalog copy',
+  'catalog rename',
+  'catalog remove',
+  'catalog pin',
+  'catalog trash',
+  'catalog recycles',
+  'catalog restore',
+  'catalog export',
   'catalog batch-move',
+  'web status',
+  'web login',
+  'web stacks',
   'tool',
 ].sort();
 
@@ -122,11 +133,26 @@ describe('spec coverage contract', () => {
   it('every leaf command traces back to a spec operation', () => {
     const mapped = new Set(mappedCommands());
     // `tool` bridges to yuque-mcp, whose own contract tests pin its operations.
-    // `catalog *` call Yuque web-session catalog endpoints via ego-browser rather than OpenAPI v2.
-    const webCatalogCommands = new Set(['catalog list', 'catalog move', 'catalog batch-move']);
+    // `catalog *` and `web *` call Yuque web-session endpoints via ego-browser rather than OpenAPI v2.
+    const webSessionCommands = new Set([
+      'catalog list',
+      'catalog move',
+      'catalog copy',
+      'catalog rename',
+      'catalog remove',
+      'catalog pin',
+      'catalog trash',
+      'catalog recycles',
+      'catalog restore',
+      'catalog export',
+      'catalog batch-move',
+      'web status',
+      'web login',
+      'web stacks',
+    ]);
     const orphans = registeredLeaves.filter(
       (commandPath) =>
-        commandPath !== 'tool' && !webCatalogCommands.has(commandPath) && !mapped.has(commandPath)
+        commandPath !== 'tool' && !webSessionCommands.has(commandPath) && !mapped.has(commandPath)
     );
     expect(orphans).toEqual([]);
   });

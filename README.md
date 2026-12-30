@@ -8,7 +8,7 @@ A scriptable toolkit for the [Yuque (语雀)](https://www.yuque.com/) Open API �
 
 [![CI][ci-image]][ci-url] [![npm version][npm-image]][npm-url] [![npm downloads][download-image]][download-url] [![License][license-image]][license-url]
 
-[Quick Start](#quick-start) · [Commands](#commands-37) · [Scripting](#output--scripting) · [Troubleshooting](#troubleshooting) · [中文文档](./README.zh-CN.md)
+[Quick Start](#quick-start) · [Commands](#commands-48) · [Scripting](#output--scripting) · [Troubleshooting](#troubleshooting) · [中文文档](./README.zh-CN.md)
 
 </div>
 
@@ -54,9 +54,9 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 Flags win over env vars, so a one-off `--token` override always works. Site roots are normalized (`/api/v2` is appended automatically); when unset, the host defaults to `https://www.yuque.com`.
 
-## Commands (37)
+## Commands (48)
 
-Each command except `tool` and `catalog *` maps to the [Yuque OpenAPI](https://www.yuque.com/yuque/developer/api) — the mapping is locked by a contract test against the vendored spec.
+Each command except `tool`, `catalog *`, and `web *` maps to the [Yuque OpenAPI](https://www.yuque.com/yuque/developer/api) — the mapping is locked by a contract test against the vendored spec.
 
 | Category   | Command                              | Description                                                                        |
 | ---------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -87,8 +87,19 @@ Each command except `tool` and `catalog *` maps to the [Yuque OpenAPI](https://w
 | **TOC**    | `toc get <book>`                     | Print a book's table of contents as a tree                                         |
 |            | `toc update <book>`                  | Append, prepend, edit, or remove a TOC node                                        |
 | **Catalog**| `catalog list <book-id>`             | List catalog nodes (uuid, level, parent) via ego-browser web login                 |
-|            | `catalog move <book-id> <node-uuid>` | Move a doc across books or into a group via ego-browser web login                  |
+|            | `catalog move <book-id> <node-uuid>` | Move a doc across books or position (`--mode child` / `sibling`)                   |
+|            | `catalog copy <book-id> <node-uuid>` | Copy a doc within or across books                                                  |
+|            | `catalog rename <book-id> <node-uuid> <title>` | Rename a catalog node or doc title                                       |
+|            | `catalog remove <book-id> <node-uuid>` | Remove a node from the catalog (keeps doc in All Docs)                           |
+|            | `catalog pin <book-id> [doc-ids...]` | Replace pinned doc ids (or `--clear` to unpin all)                                 |
+|            | `catalog trash <book-id> <node-uuid>` | Move a doc to the recycle bin (requires `--yes`)                                  |
+|            | `catalog recycles <book-id>`         | List items in a book recycle bin                                                   |
+|            | `catalog restore <book-id> <recycle-id>` | Restore a recycled doc into the catalog                                        |
+|            | `catalog export <book-path> <doc-slug>` | Export Markdown via the web export route                                        |
 |            | `catalog batch-move <manifest>`      | Batch move from a JSON manifest with dry-run, resume, and stop-on-failure          |
+| **Web**    | `web status`                         | Check ego lite web login status (minimal identity output)                          |
+|            | `web login`                          | Save WeChat login QR code image when logged out (requires `--agree-terms`)         |
+|            | `web stacks`                         | List personal book stacks/groups (read-only)                                       |
 | **Groups** | `group members <login>`              | List members of a group                                                            |
 |            | `group member set <login> <user>`    | Add a member or change their role                                                  |
 |            | `group member remove <login> <user>` | Remove a member — asks for confirmation                                            |
@@ -117,20 +128,34 @@ Six agent skills built on these tools are in [skills/](./skills), adapted from t
 
 ## Web-session catalog commands
 
-The official Open API cannot move documents across books. `yuque catalog` reuses your existing ego lite web login via `ego-browser` (no API token needed, and cookies are never exported, saved, or printed):
+The official Open API does not cover cross-book moves, copies, pins, recycle bin restore, book stacks, or web login checks. `yuque catalog` and `yuque web` reuse your existing ego lite web login via `ego-browser` (no API token needed, and cookies are never exported, saved, or printed). See [docs/web-operations.md](./docs/web-operations.md) for the full web-UI inventory and [skills/yuque-web/SKILL.md](./skills/yuque-web/SKILL.md) for agent usage guidance.
 
 ```bash
+yuque web status
+yuque web login --qr login-qr.png --agree-terms
+yuque web stacks
 yuque catalog list 87149257
-yuque catalog move 58402406 ZEkZnErf8R1FsAse --target-book 56684116 --target-uuid <group-uuid> --with-children
+yuque catalog move 58402406 ZEkZnErf8R1FsAse --target-book 56684116 --target-uuid <uuid> --mode sibling --with-children
+yuque catalog copy 87149374 8UcLQjOb3n_9B2Lf --target-book 87149375
+yuque catalog rename 87149374 k8jOydryZ2T-VxU1 "New title" --doc-id 297112717
+yuque catalog remove 87149374 P0gaTkbNyk60j9xR
+yuque catalog pin 87149374 297112725
+yuque catalog export david_li/cli-test-book-1 bysw7wup7nsc8iep --out doc.md
+yuque catalog trash 87149374 0oNS3Be8QyM9BBte --yes
+yuque catalog recycles 87149374
+yuque catalog restore 87149374 105045806 --mode child
 yuque catalog batch-move plan.json --dry-run
 yuque catalog batch-move plan.json --results plan.results.jsonl --delay 500
 ```
 
-Each item in the JSON array manifest accepts `book_id` and `node_uuid` (required), plus optional `id`, `target_book_id` (defaults to `book_id`), `target_uuid` (defaults to `null` for book root), `action` (defaults to `prependChild`), `with_children` (defaults to `false`), and `insert_to_catalog` (defaults to `true`).
+Move/copy `--mode child` maps to `prependChild` and `--mode sibling` maps to `moveAfter`. Default output is kept compact (1–2 summary lines or a small table); add `--json` for the complete API payload.
 
-- `--dry-run` validates the manifest and shows planned moves without opening the browser or writing results.
+Each item in the batch JSON array manifest accepts `book_id` and `node_uuid` (required), plus optional `id`, `target_book_id` (defaults to `book_id`), `target_uuid` (defaults to `null` for book root), `mode` (`child` or `sibling`), `action` (overrides `mode`), `with_children` (defaults to `false`), and `insert_to_catalog` (defaults to `true`).
+
+- `--dry-run` validates the manifest and reports pending/skipped counts without opening the browser or writing results.
 - Results are appended line by line to `<manifest>.results.jsonl` (or `--results`). Re-running skips completed items (`status: "ok"`) and retries unfinished or failed ones.
-- On error, rate limit (`429`, exit `5`), or missing login / verification (`401`/`403`/redirect, exit `3`), the command stops immediately and reports which item stopped so you can fix the issue and resume.
+- On error, rate limit (`429`, exit `5`), or missing login / verification (`401`/`403`/redirect, exit `3`), the command stops immediately and reports the stopped item and counts so you can resume safely.
+- Permanent delete, emptying the recycle bin, and deleting books are intentionally not wrapped.
 
 ## Output & scripting
 

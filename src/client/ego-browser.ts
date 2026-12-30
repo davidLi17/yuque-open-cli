@@ -10,8 +10,8 @@ export const EGO_RESULT_MARKER = '__YUQUE_EGO_RESULT__';
 export const DEFAULT_EGO_BIN = 'ego-browser';
 
 export interface CatalogNode {
-  id?: number;
-  doc_id?: number | null;
+  id?: number | string;
+  doc_id?: number | string | null;
   type?: string;
   title: string;
   uuid: string;
@@ -54,9 +54,18 @@ export interface BrowserResponse {
   text?: string;
 }
 
+export interface BrowserRequestOptions {
+  rawText?: boolean;
+}
+
 export interface BrowserSession {
   readonly host: string;
-  request(method: 'GET' | 'PUT', path: string, body?: unknown): Promise<BrowserResponse>;
+  request(
+    method: 'GET' | 'PUT',
+    path: string,
+    body?: unknown,
+    options?: BrowserRequestOptions
+  ): Promise<BrowserResponse>;
   close(): Promise<void>;
 }
 
@@ -66,17 +75,34 @@ export interface OpenBrowserSessionOptions {
   spaceName?: string;
 }
 
+export interface CaptureLoginQrOptions {
+  host: string;
+  qrPath: string;
+  agreeTerms: boolean;
+  timeoutMs: number;
+  spaceName?: string;
+}
+
+export interface CaptureLoginQrResult {
+  status: 'already_logged_in' | 'qr_saved';
+  qrPath?: string;
+  url?: string;
+}
+
 export interface EgoScriptResult {
   ok: boolean;
-  kind?: 'auth' | 'captcha' | 'error';
+  kind?: 'auth' | 'captcha' | 'error' | 'already_logged_in' | 'qr_saved';
   message?: string;
   url?: string;
+  qrDataBase64?: string;
   response?: BrowserResponse;
 }
 
 export type EgoScriptRunner = (script: string, timeoutMs: number) => Promise<EgoScriptResult>;
 
 export type OpenSessionFn = (opts: OpenBrowserSessionOptions) => Promise<BrowserSession>;
+
+export type CaptureQrFn = (opts: CaptureLoginQrOptions) => Promise<CaptureLoginQrResult>;
 
 const LOGIN_PATH_RE = /\/(?:login|signin|sign-in|passport|sso)(?:\/|$|\?)/i;
 const CAPTCHA_RE = /(?:captcha|sec_verify|_____tmd_____|baxia|punish|verify_center)/i;
@@ -115,7 +141,7 @@ export function formatAuthOrCaptchaError(kind: 'auth' | 'captcha', host: string)
     );
   }
   return new AuthError(
-    `Not logged in to Yuque in ego lite for ${host} (or session expired). Open ${host} in ego lite, sign in, and retry.`
+    `Not logged in to Yuque in ego lite for ${host} (or session expired). Run \`yuque web login --qr <path> --agree-terms\` or sign in inside ego lite.`
   );
 }
 
@@ -187,7 +213,7 @@ export async function defaultRunEgoScript(
         if (error.code === 'ENOENT') {
           reject(
             new CliError(
-              'ego-browser is not installed or not on PATH. Install ego lite / ego-browser to use `yuque catalog` commands.',
+              'ego-browser is not installed or not on PATH. Install ego lite / ego-browser to use web-session commands.',
               1
             )
           );
@@ -255,7 +281,8 @@ function buildRequestScript(
   method: 'GET' | 'PUT',
   path: string,
   body: unknown,
-  timeoutMs: number
+  timeoutMs: number,
+  rawText: boolean
 ): string {
   const cfg = JSON.stringify({
     spaceName,
@@ -264,6 +291,7 @@ function buildRequestScript(
     body: body === undefined ? null : body,
     hasBody: body !== undefined,
     timeoutMs,
+    rawText,
     marker: EGO_RESULT_MARKER,
   });
   return `const cfg = ${cfg};
@@ -299,6 +327,15 @@ try {
         });
         const contentType = res.headers.get('content-type') || '';
         const text = await res.text();
+        if (req.rawText && res.status < 400 && !contentType.toLowerCase().includes('text/html')) {
+          return {
+            status: res.status,
+            url: res.url,
+            redirected: res.redirected,
+            contentType,
+            text,
+          };
+        }
         let json;
         try {
           json = JSON.parse(text);
@@ -338,8 +375,65 @@ try {
 `;
 }
 
-function createSpaceName(): string {
-  return `yuque-cli-catalog-${process.pid}-${Date.now()}-${randomBytes(3).toString('hex')}`;
+function buildCaptureQrScript(spaceName: string, host: string, qrPath: string): string {
+  const cfg = JSON.stringify({
+    spaceName,
+    loginUrl: `${host}/login`,
+    qrPath,
+    marker: EGO_RESULT_MARKER,
+  });
+  return `const cfg = ${cfg};
+const emit = (payload) => console.log(cfg.marker + JSON.stringify(payload));
+const loginRe = /\\/(?:login|signin|sign-in|passport|sso)(?:\\/|$|\\?)/i;
+const captchaRe = /(?:captcha|sec_verify|_____tmd_____|baxia|punish|verify_center)/i;
+const task = await createTaskSpace(cfg.spaceName);
+try {
+  const page = task.page('p1');
+  await page.goto(cfg.loginUrl);
+  const currentUrl = await page.url();
+  if (captchaRe.test(currentUrl)) {
+    emit({ ok: false, kind: 'captcha', url: currentUrl });
+  } else if (!loginRe.test(currentUrl)) {
+    emit({ ok: true, kind: 'already_logged_in', url: currentUrl });
+  } else {
+    // Only called after explicit --agree-terms confirmation by the user.
+    await page.evaluate(() => {
+      const box = document.querySelector('input[type="checkbox"]');
+      if (box && !box.checked) box.click();
+      const wechatBtn = [...document.querySelectorAll('button, [role="tab"], a, span')]
+        .find((el) => /微信/.test(el.textContent || ''));
+      if (wechatBtn) wechatBtn.click();
+    });
+    await new Promise((r) => setTimeout(r, 1200));
+    const qrInfo = await page.evaluate(() => {
+      const img = [...document.querySelectorAll('img')]
+        .find((el) => /qrcode|qr|wechat|weixin/i.test((el.getAttribute('alt') || '') + (el.className || '') + (el.getAttribute('src') || '')));
+      if (img && img.src && img.src.startsWith('data:image/')) {
+        return { kind: 'data', base64: img.src.split(',')[1] || '' };
+      }
+      const canvas = document.querySelector('canvas');
+      if (canvas) {
+        return { kind: 'data', base64: canvas.toDataURL('image/png').split(',')[1] || '' };
+      }
+      return null;
+    });
+    if (qrInfo && qrInfo.base64) {
+      emit({ ok: true, kind: 'qr_saved', qrDataBase64: qrInfo.base64 });
+    } else {
+      await page.screenshot({ path: cfg.qrPath });
+      emit({ ok: true, kind: 'qr_saved' });
+    }
+  }
+} catch (err) {
+  emit({ ok: false, kind: 'error', message: err instanceof Error ? err.message : String(err) });
+} finally {
+  try { await task.finish({ keep: [] }); } catch {}
+}
+`;
+}
+
+function createSpaceName(prefix = 'yuque-cli-catalog'): string {
+  return `${prefix}-${process.pid}-${Date.now()}-${randomBytes(3).toString('hex')}`;
 }
 
 export async function openEgoBrowserSession(
@@ -363,9 +457,16 @@ export async function openEgoBrowserSession(
 
   return {
     host: opts.host,
-    async request(method, path, body) {
+    async request(method, path, body, options) {
       const result = await runner(
-        buildRequestScript(spaceName, method, path, body, opts.timeoutMs),
+        buildRequestScript(
+          spaceName,
+          method,
+          path,
+          body,
+          opts.timeoutMs,
+          Boolean(options?.rawText)
+        ),
         opts.timeoutMs + 5000
       );
       if (!result.ok) {
@@ -389,4 +490,34 @@ export async function openEgoBrowserSession(
       }
     },
   };
+}
+
+export async function captureEgoLoginQr(
+  opts: CaptureLoginQrOptions,
+  runner: EgoScriptRunner = defaultRunEgoScript
+): Promise<CaptureLoginQrResult> {
+  if (!opts.agreeTerms) {
+    throw new CliError(
+      'Refusing to display or save login QR code without agreement confirmation — pass --agree-terms to confirm Yuque terms of service.',
+      2
+    );
+  }
+  const spaceName = opts.spaceName ?? createSpaceName('yuque-cli-login');
+  const result = await runner(
+    buildCaptureQrScript(spaceName, opts.host, opts.qrPath),
+    opts.timeoutMs + 20000
+  );
+  if (!result.ok) {
+    if (result.kind === 'captcha' || result.kind === 'auth') {
+      throw formatAuthOrCaptchaError(result.kind, opts.host);
+    }
+    throw new CliError(result.message || 'Failed to capture login QR code.', 1);
+  }
+  if (result.kind === 'already_logged_in') {
+    return { status: 'already_logged_in', url: result.url };
+  }
+  if (result.qrDataBase64) {
+    writeFileSync(opts.qrPath, Buffer.from(result.qrDataBase64, 'base64'));
+  }
+  return { status: 'qr_saved', qrPath: opts.qrPath };
 }

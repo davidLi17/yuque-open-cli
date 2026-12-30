@@ -8,7 +8,7 @@
 
 [![CI][ci-image]][ci-url] [![npm version][npm-image]][npm-url] [![npm downloads][download-image]][download-url] [![License][license-image]][license-url]
 
-[快速开始](#快速开始) · [命令列表](#命令列表37-个) · [脚本化](#输出与脚本化) · [常见问题](#常见问题) · [English](./README.md)
+[快速开始](#快速开始) · [命令列表](#命令列表48-个) · [脚本化](#输出与脚本化) · [常见问题](#常见问题) · [English](./README.md)
 
 </div>
 
@@ -54,9 +54,9 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 命令行参数优先于环境变量，随手 `--token` 覆盖一次总是生效。站点地址会自动规范化（自动补 `/api/v2`）；不设置时默认 `https://www.yuque.com`。
 
-## 命令列表（37 个）
+## 命令列表（48 个）
 
-除 `tool` 和 `catalog *` 外，每条命令都对应[语雀 OpenAPI](https://www.yuque.com/yuque/developer/api) —— 映射关系由契约测试锁定在内置规格文件上。
+除 `tool`、`catalog *` 和 `web *` 外，每条命令都对应[语雀 OpenAPI](https://www.yuque.com/yuque/developer/api) —— 映射关系由契约测试锁定在内置规格文件上。
 
 | 分类       | 命令                                 | 说明                                                               |
 | ---------- | ------------------------------------ | ------------------------------------------------------------------ |
@@ -87,8 +87,19 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 | **目录**   | `toc get <book>`                     | 以树形输出知识库目录                                               |
 |            | `toc update <book>`                  | 追加、头插、编辑或删除目录节点                                     |
 | **跨库目录** | `catalog list <book-id>`           | 借用 ego-browser 网页登录读取目录节点（uuid、层级、父节点）        |
-|            | `catalog move <book-id> <node-uuid>` | 借用 ego-browser 网页登录移动单篇文档（支持跨库、分组、子文档）    |
+|            | `catalog move <book-id> <node-uuid>` | 移动单篇文档（支持跨库、分组、`--mode child` / `sibling`）         |
+|            | `catalog copy <book-id> <node-uuid>` | 复制文档（支持同库、跨库、子文档）                                 |
+|            | `catalog rename <book-id> <node-uuid> <title>` | 重命名目录节点或文档标题                                 |
+|            | `catalog remove <book-id> <node-uuid>` | 移出目录（保留在「全部文档」，不删文档）                         |
+|            | `catalog pin <book-id> [doc-ids...]` | 替换知识库置顶文档列表（或 `--clear` 清空）                        |
+|            | `catalog trash <book-id> <node-uuid>` | 移入回收站（非彻底删除，须传 `--yes`）                            |
+|            | `catalog recycles <book-id>`         | 查看知识库回收站列表                                               |
+|            | `catalog restore <book-id> <recycle-id>` | 从回收站恢复文档到目录                                         |
+|            | `catalog export <book-path> <doc-slug>` | 经网页导出路由保存 Markdown                                     |
 |            | `catalog batch-move <manifest>`      | 按 JSON 清单批量移动，支持预演、逐条记录、中断续跑和失败停止       |
+| **网页登录** | `web status`                       | 检查 ego lite 中的语雀网页登录状态（精简身份输出）                 |
+|            | `web login`                          | 未登录时保存微信扫码登录二维码（须显式传 `--agree-terms`）         |
+|            | `web stacks`                         | 只读查看个人知识库分组                                             |
 | **团队**   | `group members <login>`              | 列出团队成员                                                       |
 |            | `group member set <login> <user>`    | 添加成员或调整角色                                                 |
 |            | `group member remove <login> <user>` | 移除成员 —— 需要确认                                               |
@@ -117,20 +128,34 @@ yuque tool update-doc '{"repo_id":"team/handbook","doc_id":123}' --body-file dra
 
 ## 网页登录目录命令
 
-官方 Open API 不支持跨库移动文档。`yuque catalog` 通过本机 `ego-browser` 直接借用 ego lite 里已有的语雀网页登录，不需要 API Token，也不会导出、保存或打印 cookie：
+官方 Open API 不覆盖跨库移动、复制、置顶、回收站恢复、知识库分组查看和网页登录状态检查。`yuque catalog` 与 `yuque web` 通过本机 `ego-browser` 直接借用 ego lite 里已有的语雀网页登录，不需要 API Token，也不会导出、保存或打印 cookie。完整网页操作盘点见 [docs/web-operations.md](./docs/web-operations.md)，Agent 选用指引见 [skills/yuque-web/SKILL.md](./skills/yuque-web/SKILL.md)。
 
 ```bash
+yuque web status
+yuque web login --qr login-qr.png --agree-terms
+yuque web stacks
 yuque catalog list 87149257
-yuque catalog move 58402406 ZEkZnErf8R1FsAse --target-book 56684116 --target-uuid <group-uuid> --with-children
+yuque catalog move 58402406 ZEkZnErf8R1FsAse --target-book 56684116 --target-uuid <uuid> --mode sibling --with-children
+yuque catalog copy 87149374 8UcLQjOb3n_9B2Lf --target-book 87149375
+yuque catalog rename 87149374 k8jOydryZ2T-VxU1 "新标题" --doc-id 297112717
+yuque catalog remove 87149374 P0gaTkbNyk60j9xR
+yuque catalog pin 87149374 297112725
+yuque catalog export david_li/cli-test-book-1 bysw7wup7nsc8iep --out doc.md
+yuque catalog trash 87149374 0oNS3Be8QyM9BBte --yes
+yuque catalog recycles 87149374
+yuque catalog restore 87149374 105045806 --mode child
 yuque catalog batch-move plan.json --dry-run
 yuque catalog batch-move plan.json --results plan.results.jsonl --delay 500
 ```
 
-清单文件为 JSON 数组，每项必填 `book_id`、`node_uuid`，可选 `id`、`target_book_id`（默认同源库 `book_id`）、`target_uuid`（默认 `null`，即目标库根目录）、`action`（默认 `prependChild`）、`with_children`（默认 `false`）、`insert_to_catalog`（默认 `true`）。
+移动与复制中，`--mode child` 对应 `prependChild`（子级），`--mode sibling` 对应 `moveAfter`（同级）。默认输出精简的一两行或小表格，需要完整数据再加 `--json`。
 
-- `--dry-run` 只校验清单并输出待执行计划，不打开浏览器也不写结果文件。
+清单文件为 JSON 数组，每项必填 `book_id`、`node_uuid`，可选 `id`、`target_book_id`（默认同源库 `book_id`）、`target_uuid`（默认 `null`，即目标库根目录）、`mode`（`child` 或 `sibling`）、`action`（覆盖 `mode`）、`with_children`（默认 `false`）、`insert_to_catalog`（默认 `true`）。
+
+- `--dry-run` 只校验清单并汇报待执行与已跳过数量，不打开浏览器也不写结果文件。
 - 每条执行结果即时追加写入 `<manifest>.results.jsonl`（可用 `--results` 指定）。重跑时会跳过已完成项（`status: "ok"`），从中断处继续。
-- 遇到失败、限流（`429`，退出码 `5`）或未登录 / 需要验证（退出码 `3`）时立即停止，并说明停在哪一条，方便排查后重跑续上。
+- 遇到失败、限流（`429`，退出码 `5`）或未登录 / 需要验证（退出码 `3`）时立即停止，并汇报停在哪一条及成功/跳过/失败数量，方便排查后续跑。
+- 彻底删除、清空回收站、删除知识库均不封装。
 
 ## 输出与脚本化
 

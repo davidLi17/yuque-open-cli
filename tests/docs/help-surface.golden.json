@@ -179,17 +179,86 @@
       "options": [
         {
           "flags": "--delay <ms>",
-          "description": "delay in ms between consecutive moves (default: 0)",
+          "description": "delay in ms between consecutive moves",
           "defaultValue": "0"
         },
         {
           "flags": "--dry-run",
-          "description": "print planned requests without executing moves",
+          "description": "print planned count without executing moves",
           "defaultValue": false
         },
         {
           "flags": "--results <path>",
           "description": "JSONL results file path (default: <manifest>.results.jsonl)"
+        }
+      ]
+    },
+    {
+      "path": "catalog copy",
+      "description": "Copy a catalog node (within or across books)",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "source book numeric id",
+          "variadic": false
+        },
+        {
+          "name": "node-uuid",
+          "required": true,
+          "description": "source catalog node uuid",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--action <action>",
+          "description": "explicit API action override (prependChild, moveAfter, ...)"
+        },
+        {
+          "flags": "--mode <mode>",
+          "description": "placement relative to --target-uuid: child (prependChild) or sibling (moveAfter)",
+          "choices": [
+            "child",
+            "sibling"
+          ]
+        },
+        {
+          "flags": "--target-book <id>",
+          "description": "target book numeric id (defaults to source <book-id>)"
+        },
+        {
+          "flags": "--target-uuid <uuid>",
+          "description": "target group or doc uuid (omit for book root)"
+        },
+        {
+          "flags": "--with-children",
+          "description": "also include child nodes (default: false)",
+          "defaultValue": false
+        }
+      ]
+    },
+    {
+      "path": "catalog export",
+      "description": "Export a document as Markdown via the web export route",
+      "arguments": [
+        {
+          "name": "book-path",
+          "required": true,
+          "description": "owner/book-slug path, e.g. david_li/cli-test-book-1",
+          "variadic": false
+        },
+        {
+          "name": "doc-slug",
+          "required": true,
+          "description": "document slug",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--out <path>",
+          "description": "write markdown to a file instead of stdout"
         }
       ]
     },
@@ -208,7 +277,7 @@
     },
     {
       "path": "catalog move",
-      "description": "Move a single catalog node to another book or parent node",
+      "description": "Move a catalog node to another book or position",
       "arguments": [
         {
           "name": "book-id",
@@ -226,8 +295,15 @@
       "options": [
         {
           "flags": "--action <action>",
-          "description": "move action (default: prependChild)",
-          "defaultValue": "prependChild"
+          "description": "explicit API action override (prependChild, moveAfter, ...)"
+        },
+        {
+          "flags": "--mode <mode>",
+          "description": "placement relative to --target-uuid: child (prependChild) or sibling (moveAfter)",
+          "choices": [
+            "child",
+            "sibling"
+          ]
         },
         {
           "flags": "--target-book <id>",
@@ -235,11 +311,180 @@
         },
         {
           "flags": "--target-uuid <uuid>",
-          "description": "target group or doc uuid (omit to move to book root)"
+          "description": "target group or doc uuid (omit for book root)"
         },
         {
           "flags": "--with-children",
-          "description": "also move child nodes (default: false)",
+          "description": "also include child nodes (default: false)",
+          "defaultValue": false
+        }
+      ]
+    },
+    {
+      "path": "catalog pin",
+      "description": "Replace a book's pinned doc list (or --clear to unpin all)",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "numeric Yuque book id",
+          "variadic": false
+        },
+        {
+          "name": "doc-ids",
+          "required": false,
+          "description": "numeric doc ids to pin",
+          "variadic": true
+        }
+      ],
+      "options": [
+        {
+          "flags": "--clear",
+          "description": "clear all pinned docs",
+          "defaultValue": false
+        }
+      ]
+    },
+    {
+      "path": "catalog recycles",
+      "description": "List items in a book recycle bin",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "numeric Yuque book id",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--limit <n>",
+          "description": "page size (default: 50)",
+          "defaultValue": "50"
+        },
+        {
+          "flags": "--offset <n>",
+          "description": "offset (default: 0)",
+          "defaultValue": "0"
+        },
+        {
+          "flags": "--query <q>",
+          "description": "search keyword",
+          "defaultValue": ""
+        }
+      ]
+    },
+    {
+      "path": "catalog remove",
+      "description": "Remove a node from the catalog (keeps the doc in All Docs)",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "numeric Yuque book id",
+          "variadic": false
+        },
+        {
+          "name": "node-uuid",
+          "required": true,
+          "description": "catalog node uuid",
+          "variadic": false
+        }
+      ],
+      "options": []
+    },
+    {
+      "path": "catalog rename",
+      "description": "Rename a catalog node (doc or group title)",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "numeric Yuque book id",
+          "variadic": false
+        },
+        {
+          "name": "node-uuid",
+          "required": true,
+          "description": "catalog node uuid",
+          "variadic": false
+        },
+        {
+          "name": "title",
+          "required": true,
+          "description": "new title",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--doc-id <id>",
+          "description": "numeric doc id (recommended when renaming a DOC node)"
+        }
+      ]
+    },
+    {
+      "path": "catalog restore",
+      "description": "Restore an item from a book recycle bin into the catalog",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "numeric Yuque book id",
+          "variadic": false
+        },
+        {
+          "name": "recycle-id",
+          "required": true,
+          "description": "recycle item id (from `yuque catalog recycles`)",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--action <action>",
+          "description": "explicit API action override (prependChild, moveAfter, ...)"
+        },
+        {
+          "flags": "--mode <mode>",
+          "description": "placement relative to --target-uuid",
+          "choices": [
+            "child",
+            "sibling"
+          ]
+        },
+        {
+          "flags": "--target-uuid <uuid>",
+          "description": "target node uuid (omit for book root)"
+        }
+      ]
+    },
+    {
+      "path": "catalog trash",
+      "description": "Move a catalog doc to the recycle bin (not permanent delete; requires --yes)",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "numeric Yuque book id",
+          "variadic": false
+        },
+        {
+          "name": "node-uuid",
+          "required": true,
+          "description": "catalog node uuid",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--with-children",
+          "description": "also move child nodes to recycle bin (default: false)",
+          "defaultValue": false
+        },
+        {
+          "flags": "--yes",
+          "description": "skip confirmation prompt",
           "defaultValue": false
         }
       ]
@@ -1064,6 +1309,34 @@
     {
       "path": "user info",
       "description": "Show the authenticated user",
+      "arguments": [],
+      "options": []
+    },
+    {
+      "path": "web login",
+      "description": "Save the WeChat login QR code image when logged out (requires --agree-terms)",
+      "arguments": [],
+      "options": [
+        {
+          "flags": "--agree-terms",
+          "description": "explicitly confirm Yuque terms of service before showing QR",
+          "defaultValue": false
+        },
+        {
+          "flags": "--qr <path>",
+          "description": "output path for the WeChat login QR code PNG image"
+        }
+      ]
+    },
+    {
+      "path": "web stacks",
+      "description": "List personal book stacks/groups (read-only)",
+      "arguments": [],
+      "options": []
+    },
+    {
+      "path": "web status",
+      "description": "Check whether ego lite is logged in to Yuque",
       "arguments": [],
       "options": []
     }
