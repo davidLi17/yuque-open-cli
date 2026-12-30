@@ -4,10 +4,10 @@
 
 - Fixed a data-loss issue in `yuque doc update` and `yuque tool update-doc`:
   metadata-only updates (title/slug/public without a body) now read the
-  original document first, refuse `Table`/`Sheet`/`Board`/`Thread` docs or
-  unreadable bodies, resend the original `body_lake` (with `format: "lake"`)
-  or `body` in the same PUT request, and re-read after writing to verify the
-  body is unchanged.
+  original document first, refuse `Table`/`Sheet`/`Board`/`Thread` docs and
+  empty or unreadable bodies (to protect unpublished web drafts), resend the
+  original `body_lake` (with `format: "lake"`) or `body` in the same PUT
+  request, and re-read after writing to verify the body is unchanged.
 - Added `yuque catalog public <doc-id> <0|1>` to change document/table public
   visibility via web session without touching content, verifying the returned
   `data.public` value.

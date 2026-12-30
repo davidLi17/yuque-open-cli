@@ -31,7 +31,8 @@ function normalizeToken(value: unknown): string {
 
 /**
  * Prepare a metadata-only doc update so Yuque's Open API does not wipe body/body_lake.
- * Refuses non-writable doc types (Table/Sheet/Board/Thread) and unreadable bodies.
+ * Refuses non-writable doc types (Table/Sheet/Board/Thread) and empty/unreadable bodies
+ * (unpublished docs may still hold drafts in the web editor).
  */
 export function prepareMetadataOnlyUpdate(doc: GuardableDoc, label: string): PreservedBody {
   const docType = normalizeToken(doc.type);
@@ -54,19 +55,9 @@ export function prepareMetadataOnlyUpdate(doc: GuardableDoc, label: string): Pre
     return { body: doc.body, format, field: 'body' };
   }
 
-  const wordCount = typeof doc.word_count === 'number' ? doc.word_count : 0;
-  const hasReadableEmptyBody =
-    wordCount === 0 && (typeof doc.body_lake === 'string' || typeof doc.body === 'string');
-  if (hasReadableEmptyBody) {
-    if (typeof doc.body_lake === 'string') {
-      return { body: '', format: 'lake', field: 'body_lake' };
-    }
-    const format = docFormat === 'html' ? 'html' : docFormat === 'lake' ? 'lake' : 'markdown';
-    return { body: '', format, field: 'body' };
-  }
-
   throw new CliError(
-    `Refusing metadata-only update for ${label}: could not read original body/body_lake, so aborting to avoid wiping document content.`,
+    `Refusing metadata-only update for ${label}: original body/body_lake is empty or unreadable, and writing an empty body could overwrite an unpublished web draft. ` +
+      `Use \`yuque catalog rename\` (title) or \`yuque catalog public\` (visibility) via web session instead; slug-only updates have no web alternative for empty/unpublished docs.`,
     1
   );
 }

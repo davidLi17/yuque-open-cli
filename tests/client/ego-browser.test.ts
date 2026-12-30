@@ -242,8 +242,102 @@ describe('ego-browser helpers', () => {
           alreadyRunner
         )
       ).resolves.toEqual({ status: 'already_logged_in', url: 'https://www.yuque.com/dashboard' });
+
+      const captchaRunner = vi.fn((): Promise<EgoScriptResult> =>
+        Promise.resolve({ ok: false, kind: 'captcha', url: 'https://www.yuque.com/captcha' })
+      );
+      await expect(
+        captureEgoLoginQr(
+          { host: 'https://www.yuque.com', qrPath, agreeTerms: true, timeoutMs: 5000 },
+          captchaRunner
+        )
+      ).rejects.toThrow(/CAPTCHA/);
+
+      const failRunner = vi.fn((): Promise<EgoScriptResult> =>
+        Promise.resolve({ ok: false, kind: 'error', message: 'qr unavailable' })
+      );
+      await expect(
+        captureEgoLoginQr(
+          { host: 'https://www.yuque.com', qrPath, agreeTerms: true, timeoutMs: 5000 },
+          failRunner
+        )
+      ).rejects.toThrow(/qr unavailable/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('surfaces script errors, space collisions, malformed output, and request auth failures', async () => {
+    spawnMock.mockImplementationOnce(() => {
+      const child = makeFakeChild();
+      queueMicrotask(() => {
+        child.stderr.emit('data', Buffer.from('EGO_TASK_SPACE_NAME_IN_USE\n'));
+        child.emit('close', 1);
+      });
+      return child;
+    });
+    await expect(defaultRunEgoScript('console.log(1)', 5000)).rejects.toThrow(/name collision/);
+
+    spawnMock.mockImplementationOnce(() => {
+      const child = makeFakeChild();
+      queueMicrotask(() => {
+        child.stdout.emit('data', Buffer.from(`${EGO_RESULT_MARKER}{bad-json\n`));
+        child.emit('close', 0);
+      });
+      return child;
+    });
+    await expect(defaultRunEgoScript('console.log(1)', 5000)).rejects.toThrow(/Invalid response/);
+
+    spawnMock.mockImplementationOnce(() => {
+      const child = makeFakeChild();
+      queueMicrotask(() => {
+        child.stderr.emit('data', Buffer.from('boom detail\n'));
+        child.emit('close', 1);
+      });
+      return child;
+    });
+    await expect(defaultRunEgoScript('console.log(1)', 5000)).rejects.toThrow(/boom detail/);
+
+    let call = 0;
+    const reqAuthRunner = vi.fn((): Promise<EgoScriptResult> => {
+      call += 1;
+      if (call === 1) return Promise.resolve({ ok: true, url: 'https://www.yuque.com/' });
+      if (call === 2) return Promise.resolve({ ok: false, kind: 'auth' });
+      if (call === 3) return Promise.resolve({ ok: false, kind: 'error', message: 'net fail' });
+      return Promise.resolve({ ok: true });
+    });
+    const session = await openEgoBrowserSession(
+      { host: 'https://www.yuque.com', timeoutMs: 5000 },
+      reqAuthRunner
+    );
+    await expect(session.request('GET', '/api/catalog_nodes?book_id=1')).rejects.toThrow(
+      /Not logged in/
+    );
+    await expect(session.request('GET', '/api/catalog_nodes?book_id=1')).rejects.toThrow(
+      /net fail/
+    );
+    await expect(session.request('GET', '/api/catalog_nodes?book_id=1')).rejects.toThrow(
+      /no response/
+    );
+    await session.close();
+  });
+
+  it('handles non-URL login checks and open script errors', async () => {
+    expect(isLoginUrl('/login?next=/dashboard')).toBe(true);
+    expect(isLoginUrl('not a url')).toBe(false);
+    expect(
+      detectAuthOrCaptcha({
+        status: 403,
+        url: 'https://www.yuque.com/api/mine',
+        contentType: 'application/json',
+      })
+    ).toBe('auth');
+
+    const failOpen = vi.fn((): Promise<EgoScriptResult> =>
+      Promise.resolve({ ok: false, kind: 'error', message: 'goto failed' })
+    );
+    await expect(
+      openEgoBrowserSession({ host: 'https://www.yuque.com', timeoutMs: 5000 }, failOpen)
+    ).rejects.toThrow(/goto failed/);
   });
 });

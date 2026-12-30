@@ -82,7 +82,7 @@ These mark content YMD can't represent. Keep them exactly as read; never create,
 2. **Change only what was asked.** Edit the target section; leave everything else byte-for-byte: other tags, attributes, `id`s (heading anchors, `calendar-event` IDs, `vote-option` IDs), card `src` values, and read-only placeholders.
 3. **Write back** the full body with `yuque tool update-doc`.
 
-If you only need to change `title`, `slug`, or `public` without editing content, `yuque doc update` and `yuque tool update-doc` automatically read and resend the original `body_lake`/`body` and verify it after writing so the body is never wiped. For `Table`/`Sheet`/`Board` docs, use `yuque catalog public` or `yuque catalog rename` instead.
+If you only need to change `title`, `slug`, or `public` without editing content, `yuque doc update` and `yuque tool update-doc` automatically read and resend the original `body_lake`/`body` and verify it after writing so the body is never wiped. For `Table`/`Sheet`/`Board` docs or empty/unpublished docs (to avoid overwriting web drafts), they refuse — use `yuque catalog public` or `yuque catalog rename` instead (slug-only changes have no web alternative for empty/unpublished docs).
 4. If the edit can't be done without touching a read-only placeholder or an unsupported structure, stop and tell the user instead of rewriting around it.
 
 ## Creating a New Doc with YMD

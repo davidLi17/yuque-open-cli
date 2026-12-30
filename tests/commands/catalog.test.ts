@@ -641,4 +641,85 @@ describe('extended catalog commands', () => {
     expect(stderr).toContain('public=0');
     expect(stderr).toContain('real-name verification');
   });
+
+  it('reports non-JSON, missing data, server error, and export failure responses cleanly', async () => {
+    const run = createFakeProgram(
+      makeSession((_method, path) => {
+        if (path.includes('book_id=1')) {
+          return Promise.resolve({
+            status: 200,
+            url: `https://www.yuque.com${path}`,
+            contentType: 'application/json',
+            json: { not_data: true },
+          });
+        }
+        if (path.includes('book_id=2')) {
+          return Promise.resolve({
+            status: 200,
+            url: `https://www.yuque.com${path}`,
+            contentType: 'text/plain',
+            text: 'unexpected',
+          });
+        }
+        if (path.includes('book_id=3')) {
+          return Promise.resolve({
+            status: 500,
+            url: `https://www.yuque.com${path}`,
+            contentType: 'application/json',
+            json: { error: 'server boom' },
+          });
+        }
+        if (path.includes('/markdown')) {
+          return Promise.resolve({
+            status: 404,
+            url: `https://www.yuque.com${path}`,
+            contentType: 'application/json',
+            json: { message: 'missing doc' },
+          });
+        }
+        return Promise.resolve({
+          status: 401,
+          url: `https://www.yuque.com${path}`,
+          contentType: 'application/json',
+          json: {},
+        });
+      })
+    );
+
+    expect(await run(['catalog', 'list', '1'])).toBe(1);
+    expect(stderr).toContain('missing data array');
+    stderr = '';
+    expect(await run(['catalog', 'list', '2'])).toBe(1);
+    expect(stderr).toContain('non-JSON');
+    stderr = '';
+    expect(await run(['catalog', 'list', '3'])).toBe(1);
+    expect(stderr).toContain('server boom');
+    stderr = '';
+    expect(await run(['catalog', 'export', 'u/b', 'missing'])).toBe(4);
+    expect(stderr).toContain('missing doc');
+  });
+
+  it('rejects malformed batch manifests with exit 2', async () => {
+    const run = createFakeProgram(makeSession(() => Promise.reject(new Error('should not open'))));
+    const cases: Array<[unknown, string]> = [
+      [{}, 'JSON array'],
+      [['not-object'], 'must be an object'],
+      [[{ book_id: 0, node_uuid: 'n1' }], 'positive integer'],
+      [[{ book_id: 1, node_uuid: '  ' }], 'non-empty string'],
+      [[{ book_id: 1, node_uuid: 'n1', target_uuid: '' }], 'target_uuid'],
+      [[{ book_id: 1, node_uuid: 'n1', mode: 'bad' }], '"mode"'],
+      [[{ book_id: 1, node_uuid: 'n1', action: '' }], '"action"'],
+      [[{ book_id: 1, node_uuid: 'n1', with_children: 'yes' }], 'with_children'],
+      [[{ book_id: 1, node_uuid: 'n1', insert_to_catalog: 1 }], 'insert_to_catalog'],
+      [[{ book_id: 1, node_uuid: 'n1', id: '' }], '"id"'],
+    ];
+    for (const [payload, expected] of cases) {
+      const p = join(dir, 'bad-manifest.json');
+      writeFileSync(p, JSON.stringify(payload), 'utf8');
+      stderr = '';
+      expect(await run(['catalog', 'batch-move', p])).toBe(2);
+      expect(stderr).toContain(expected);
+    }
+    expect(openCount).toBe(0);
+  });
 });
