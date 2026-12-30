@@ -346,6 +346,25 @@
       ]
     },
     {
+      "path": "catalog public",
+      "description": "Set doc/table public visibility (0 private, 1 public) via web session without touching body",
+      "arguments": [
+        {
+          "name": "doc-id",
+          "required": true,
+          "description": "numeric Yuque doc or table id",
+          "variadic": false
+        },
+        {
+          "name": "level",
+          "required": true,
+          "description": "visibility level: 0 (private) or 1 (public)",
+          "variadic": false
+        }
+      ],
+      "options": []
+    },
+    {
       "path": "catalog recycles",
       "description": "List items in a book recycle bin",
       "arguments": [
@@ -627,7 +646,7 @@
     },
     {
       "path": "doc update",
-      "description": "Update a doc (only the given fields are changed)",
+      "description": "Update a doc (metadata-only updates auto-preserve original body and verify after write)",
       "arguments": [
         {
           "name": "book",

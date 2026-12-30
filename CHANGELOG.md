@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Fixed a data-loss issue in `yuque doc update` and `yuque tool update-doc`:
+  metadata-only updates (title/slug/public without a body) now read the
+  original document first, refuse `Table`/`Sheet`/`Board`/`Thread` docs or
+  unreadable bodies, resend the original `body_lake` (with `format: "lake"`)
+  or `body` in the same PUT request, and re-read after writing to verify the
+  body is unchanged.
+- Added `yuque catalog public <doc-id> <0|1>` to change document/table public
+  visibility via web session without touching content, verifying the returned
+  `data.public` value.
 - Added `yuque catalog` web-session commands via `ego-browser` (no API token,
   cookies never exported/saved/printed): `list`, `move` (with `--mode
   child|sibling` mapped to `prependChild` / `moveAfter`), `copy`, `rename`,

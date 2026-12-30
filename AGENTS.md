@@ -56,6 +56,7 @@ bin.ts → cli.ts (commander program, error → exit code)
 - `src/client/api/toc.ts` — book TOC read/update API wrappers and update-body shape.
 - `src/client/api/user.ts` — heartbeat, current-user, and user-groups API wrappers.
 - `src/client/book-ref.ts` — parses a book reference as a numeric id or `group/slug` and produces the encoded `/repos/...` base path.
+- `src/client/doc-guard.ts` — protects metadata-only `doc update` and `tool update-doc` calls from Yuque's body-wipe bug by refusing non-writable doc types/unreadable bodies, resending original `body_lake`/`body`, and re-reading after write to verify equality.
 - `src/client/paginate.ts` — drains offset-paged or explicit `has_more` endpoints for `--all`.
 - `src/client/types.gen.ts` — generated from `spec/yuque-openapi.yaml`; edit the spec and run `npm run gen:types`, never edit this file directly.
 - `src/client/types.ts` — thin compatibility adapter over the generated schemas; preserves public type names, live-API extensions, and index signatures for `--json` pass-through.

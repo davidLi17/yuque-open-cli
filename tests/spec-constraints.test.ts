@@ -250,13 +250,25 @@ const CONSTRAINT_PINS: Record<string, ConstraintPin[]> = {
       in: 'body',
       param: 'public',
       enum: [0, 1, 2],
-      cli: flagCli('doc update', '--public', ['doc', 'update', '1', 'doc'], 'data', 'public'),
+      cli: flagCli(
+        'doc update',
+        '--public',
+        ['doc', 'update', '1', 'doc', '--body', 'x'],
+        'data',
+        'public'
+      ),
     },
     {
       in: 'body',
       param: 'format',
       enum: ['markdown', 'html', 'lake'],
-      cli: flagCli('doc update', '--format', ['doc', 'update', '1', 'doc'], 'data', 'format'),
+      cli: flagCli(
+        'doc update',
+        '--format',
+        ['doc', 'update', '1', 'doc', '--body', 'x'],
+        'data',
+        'format'
+      ),
     },
   ],
   'doc_api_v2_doc_destroy-by_id': [],
@@ -336,7 +348,7 @@ const CONSTRAINT_PINS: Record<string, ConstraintPin[]> = {
       cli: flagCli(
         'doc update',
         '--public',
-        ['doc', 'update', 'team/book', 'doc'],
+        ['doc', 'update', 'team/book', 'doc', '--body', 'x'],
         'data',
         'public'
       ),
@@ -348,7 +360,7 @@ const CONSTRAINT_PINS: Record<string, ConstraintPin[]> = {
       cli: flagCli(
         'doc update',
         '--format',
-        ['doc', 'update', 'team/book', 'doc'],
+        ['doc', 'update', 'team/book', 'doc', '--body', 'x'],
         'data',
         'format'
       ),

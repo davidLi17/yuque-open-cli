@@ -103,13 +103,31 @@ describe('doc writes', () => {
     });
   });
 
-  it('doc update puts only the provided fields', async () => {
+  it('doc update auto-preserves body_lake and verifies after write', async () => {
+    const lake = '<!doctype lake><p>keep</p>';
+    server.route('GET', '/api/v2/repos/8/docs/7', {
+      body: {
+        data: {
+          id: 7,
+          slug: 'weekly',
+          type: 'Doc',
+          format: 'lake',
+          body_lake: lake,
+          word_count: 1,
+        },
+      },
+    });
     server.route('PUT', '/api/v2/repos/8/docs/7', {
       body: { data: { id: 7, slug: 'weekly', title: '改名' } },
     });
     const result = await runYuque(['doc', 'update', '8', '7', '--title', '改名'], { host });
     expect(result.code).toBe(0);
-    expect(server.requests[0].body).toEqual({ title: '改名' });
+    expect(server.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /api/v2/repos/8/docs/7',
+      'PUT /api/v2/repos/8/docs/7',
+      'GET /api/v2/repos/8/docs/7',
+    ]);
+    expect(server.requests[1].body).toEqual({ title: '改名', body: lake, format: 'lake' });
   });
 
   it('doc delete --yes sends the DELETE', async () => {

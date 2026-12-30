@@ -8,7 +8,7 @@
 
 [![CI][ci-image]][ci-url] [![npm version][npm-image]][npm-url] [![npm downloads][download-image]][download-url] [![License][license-image]][license-url]
 
-[快速开始](#快速开始) · [命令列表](#命令列表50-个) · [脚本化](#输出与脚本化) · [常见问题](#常见问题) · [English](./README.md)
+[快速开始](#快速开始) · [命令列表](#命令列表51-个) · [脚本化](#输出与脚本化) · [常见问题](#常见问题) · [English](./README.md)
 
 </div>
 
@@ -54,7 +54,7 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 命令行参数优先于环境变量，随手 `--token` 覆盖一次总是生效。站点地址会自动规范化（自动补 `/api/v2`）；不设置时默认 `https://www.yuque.com`。
 
-## 命令列表（50 个）
+## 命令列表（51 个）
 
 除 `tool`、`catalog *` 和 `web *` 外，每条命令都对应[语雀 OpenAPI](https://www.yuque.com/yuque/developer/api) —— 映射关系由契约测试锁定在内置规格文件上。
 
@@ -92,6 +92,7 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 |            | `catalog rename <book-id> <node-uuid> <title>` | 重命名目录节点或文档标题                                 |
 |            | `catalog remove <book-id> <node-uuid>` | 移出目录（保留在「全部文档」，不删文档）                         |
 |            | `catalog pin <book-id> [doc-ids...]` | 替换知识库置顶文档列表（或 `--clear` 清空）                        |
+|            | `catalog public <doc-id> <level>`    | 修改文档或数据表公开状态（`0` 私密，`1` 公开），不影响正文         |
 |            | `catalog trash <book-id> <node-uuid>` | 移入回收站（非彻底删除，须传 `--yes`）                            |
 |            | `catalog recycles <book-id>`         | 查看知识库回收站列表                                               |
 |            | `catalog restore <book-id> <recycle-id>` | 从回收站恢复文档到目录                                         |
@@ -146,6 +147,7 @@ yuque catalog copy 87149374 8UcLQjOb3n_9B2Lf --target-book 87149375
 yuque catalog rename 87149374 k8jOydryZ2T-VxU1 "新标题" --doc-id 297112717
 yuque catalog remove 87149374 P0gaTkbNyk60j9xR
 yuque catalog pin 87149374 297112725
+yuque catalog public 297115861 1
 yuque catalog export david_li/cli-test-book-1 bysw7wup7nsc8iep --out doc.md
 yuque catalog trash 87149374 0oNS3Be8QyM9BBte --yes
 yuque catalog recycles 87149374

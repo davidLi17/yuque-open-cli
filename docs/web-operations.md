@@ -10,7 +10,7 @@
 
 | 网页操作 | 抓包接口 | 官方 CLI 状态 | 本次处理 | 说明 |
 | --- | --- | --- | --- | --- |
-| 重命名 | `PUT /api/catalog_nodes` `{ book_id, format: "list", node_uuid, action: "edit", title, doc_id }` | `doc update` 可改标题，但不直接改目录节点名 | 新封装：`yuque catalog rename` | 实测 200，可同时支持文档节点与分组节点 |
+| 重命名 | `PUT /api/catalog_nodes` `{ book_id, format: "list", node_uuid, action: "edit", title, doc_id }` | `doc update` 可改标题（现已自动带上原正文防清空） | 新封装：`yuque catalog rename` | 实测 200；在有正文的测试文档（519 字符）上改名并还原，正文长度保持 519 不变 |
 | 编辑文档 | 跳至编辑器页面 | `doc update` / `tool update-doc` 已支持正文修改 | 官方 CLI 已支持 | 无需重复封装网页编辑器 |
 | 复制链接 | 前端拼接 `<host>/<login>/<book-slug>/<doc-slug>` | `doc get --meta`、`catalog list --json` 已返回 slug/`url` | 不单独封装 | 纯前端拼接 URL，无服务端请求 |
 | 在新标签页打开 | 纯浏览器动作 | — | 不封装 | 无对应接口需求 |
@@ -19,6 +19,7 @@
 | 移动... | `PUT /api/catalog_nodes/move` `{ book_id, node_uuid, target_uuid, action, target_book_id, with_children, insert_to_catalog: true }` | 不支持跨库移动 | 新封装：`yuque catalog move`、`yuque catalog batch-move` | 实测 200，已确认「同级」为 `action: "moveAfter"`，「子级」为 `action: "prependChild"` |
 | 导出... | `GET /<login>/<book-slug>/<doc-slug>/markdown?attachment=true&latexcode=false&anchor=false&linebreak=false` | `doc get` 可读 Markdown；PDF/Word/JPG/Lake 依赖浏览器导出弹窗 | 新封装 Markdown 导出：`yuque catalog export` | Markdown 直出接口实测 200（`text/markdown`）；Word/PDF/JPG 走浏览器渲染转换，本次不封装 |
 | 置顶文档 / 取消置顶 | `PUT /api/books/<book_id>` `{ pinned_doc_ids: [...] }` | 不支持 | 新封装：`yuque catalog pin` | 实测 200；该接口整体替换 `pinned_doc_ids` 列表，支持 `--clear` 清空 |
+| 分享 / 修改公开状态 | `PUT /api/docs/<doc_id>` `{ public: 0 \| 1 }` | `doc update --public` 走 Open API（不适用于数据表/表格/画板） | 新封装：`yuque catalog public` | 私密知识库里的文档/数据表也可以单独设为公开；实测数据表（`laketable`，1455 字符）在 `0 → 1 → 0` 切换后内容完整不变；普通文档在未实名认证账号上点网页「公开」会触发实名认证弹窗（`/api/mine/user_certification`），导致接口虽返回 200 但 `public` 仍为 0，命令会校验返回值为目标值并在不一致时报错退出 |
 | 删除（移入回收站） | `PUT /api/catalog_nodes` `{ book_id, format: "list", node_uuid, action: "destroyWithChildren", has_child: false }` | `doc delete` 调用 Open API DELETE | 新封装：`yuque catalog trash` | 实测 200，必须传 `--yes` 确认；仅移入回收站，不封装彻底删除 |
 
 ## 二、回收站（`/r/<login>/<book-slug>/trash`）

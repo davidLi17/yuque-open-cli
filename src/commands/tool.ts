@@ -2,6 +2,11 @@ import { readFileSync } from 'node:fs';
 import type { Command } from 'commander';
 import { MISSING_TOKEN_MESSAGE, resolveHost, resolveTimeoutMs, resolveToken } from '../config.js';
 import { AuthError, UsageError, YuqueError } from '../errors.js';
+import {
+  assertBodyPreserved,
+  prepareMetadataOnlyUpdate,
+  type GuardableDoc,
+} from '../client/doc-guard.js';
 import { printJson, printTable } from '../output.js';
 
 interface ToolOptions {
@@ -120,6 +125,43 @@ export function registerToolCommands(program: Command): void {
     http.defaults.timeout = timeoutMs;
 
     try {
+      const isMetadataOnlyUpdateDoc =
+        (name === 'update-doc' || name === 'update_doc' || name === 'yuque_update_doc') &&
+        args.body === undefined &&
+        (args.title !== undefined || args.slug !== undefined || args.public !== undefined);
+
+      if (isMetadataOnlyUpdateDoc) {
+        const repoId = args.repo_id as string | number;
+        const docId = args.doc_id as string | number;
+        if (repoId === undefined || docId === undefined) {
+          throw new UsageError('update-doc requires "repo_id" and "doc_id"');
+        }
+        const label = `${String(repoId)}/${String(docId)}`;
+        const clientWithDoc = client as unknown as {
+          getDoc(repo: string | number, doc: string | number): Promise<GuardableDoc>;
+          updateDoc(
+            repo: string | number,
+            doc: string | number,
+            data: Record<string, unknown>
+          ): Promise<GuardableDoc>;
+        };
+        const current = await clientWithDoc.getDoc(repoId, docId);
+        const preserved = prepareMetadataOnlyUpdate(current, label);
+        const writePayload: Record<string, unknown> = {
+          ...(args.title !== undefined && { title: args.title }),
+          ...(args.slug !== undefined && { slug: args.slug }),
+          ...(args.public !== undefined && { public: args.public }),
+          body: preserved.body,
+          format: preserved.format,
+        };
+        const updated = await clientWithDoc.updateDoc(repoId, docId, writePayload);
+        const verifyId = (args.slug as string | undefined) ?? docId;
+        const verified = await clientWithDoc.getDoc(repoId, verifyId);
+        assertBodyPreserved(verified, preserved, label);
+        process.stdout.write(`${JSON.stringify(updated, null, 2)}\n`);
+        return;
+      }
+
       const { content } = await tool.run(client, args);
       const [payload, ...warnings] = content.map((item) => item.text);
       process.stdout.write(`${payload}\n`);

@@ -29,6 +29,7 @@ Official Yuque Open API (`YUQUE_TOKEN`) handles normal doc reading, writing, sea
 | Rename a catalog node / doc title | `yuque catalog rename <book-id> <node-uuid> <title> [--doc-id <id>]` | Web session (`ego-browser`) |
 | Remove node from catalog (keeps doc in All Docs) | `yuque catalog remove <book-id> <node-uuid>` | Web session (`ego-browser`) |
 | Replace pinned doc list (or clear all) | `yuque catalog pin <book-id> <doc-ids...>` / `--clear` | Web session (`ego-browser`) |
+| Set doc/table public visibility without touching body | `yuque catalog public <doc-id> <0\|1>` | Web session (`ego-browser`) |
 | Export Markdown via web route | `yuque catalog export <owner/book-slug> <doc-slug> [--out <path>]` | Web session (`ego-browser`) |
 | Move doc to recycle bin (soft delete) | `yuque catalog trash <book-id> <node-uuid> [--with-children] --yes` | Web session (`ego-browser`) |
 | List recycle bin items | `yuque catalog recycles <book-id> [--query <q>] [--limit <n>] [--offset <n>]` | Web session (`ego-browser`) |

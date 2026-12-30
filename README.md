@@ -8,7 +8,7 @@ A scriptable toolkit for the [Yuque (语雀)](https://www.yuque.com/) Open API �
 
 [![CI][ci-image]][ci-url] [![npm version][npm-image]][npm-url] [![npm downloads][download-image]][download-url] [![License][license-image]][license-url]
 
-[Quick Start](#quick-start) · [Commands](#commands-50) · [Scripting](#output--scripting) · [Troubleshooting](#troubleshooting) · [中文文档](./README.zh-CN.md)
+[Quick Start](#quick-start) · [Commands](#commands-51) · [Scripting](#output--scripting) · [Troubleshooting](#troubleshooting) · [中文文档](./README.zh-CN.md)
 
 </div>
 
@@ -54,7 +54,7 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 Flags win over env vars, so a one-off `--token` override always works. Site roots are normalized (`/api/v2` is appended automatically); when unset, the host defaults to `https://www.yuque.com`.
 
-## Commands (50)
+## Commands (51)
 
 Each command except `tool`, `catalog *`, and `web *` maps to the [Yuque OpenAPI](https://www.yuque.com/yuque/developer/api) — the mapping is locked by a contract test against the vendored spec.
 
@@ -92,6 +92,7 @@ Each command except `tool`, `catalog *`, and `web *` maps to the [Yuque OpenAPI]
 |            | `catalog rename <book-id> <node-uuid> <title>` | Rename a catalog node or doc title                                       |
 |            | `catalog remove <book-id> <node-uuid>` | Remove a node from the catalog (keeps doc in All Docs)                           |
 |            | `catalog pin <book-id> [doc-ids...]` | Replace pinned doc ids (or `--clear` to unpin all)                                 |
+|            | `catalog public <doc-id> <level>`    | Set doc/table visibility (`0` private, `1` public) without touching body           |
 |            | `catalog trash <book-id> <node-uuid>` | Move a doc to the recycle bin (requires `--yes`)                                  |
 |            | `catalog recycles <book-id>`         | List items in a book recycle bin                                                   |
 |            | `catalog restore <book-id> <recycle-id>` | Restore a recycled doc into the catalog                                        |
@@ -146,6 +147,7 @@ yuque catalog copy 87149374 8UcLQjOb3n_9B2Lf --target-book 87149375
 yuque catalog rename 87149374 k8jOydryZ2T-VxU1 "New title" --doc-id 297112717
 yuque catalog remove 87149374 P0gaTkbNyk60j9xR
 yuque catalog pin 87149374 297112725
+yuque catalog public 297115861 1
 yuque catalog export david_li/cli-test-book-1 bysw7wup7nsc8iep --out doc.md
 yuque catalog trash 87149374 0oNS3Be8QyM9BBte --yes
 yuque catalog recycles 87149374

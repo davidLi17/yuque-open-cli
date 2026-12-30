@@ -302,18 +302,65 @@ describe('doc commands', () => {
   });
 
   describe('doc update', () => {
-    it('PUTs {bookBase}/docs/{doc} with only the given fields', async () => {
-      request.mockResolvedValueOnce(ok({ id: 42, slug: 'intro', title: 'Renamed' }));
+    it('auto-reads, resends original body_lake with format lake, and verifies after write', async () => {
+      const lake = '<!doctype lake><p>keep me</p>';
+      request
+        .mockResolvedValueOnce(
+          ok({ id: 42, slug: 'intro', type: 'Doc', format: 'lake', body_lake: lake, word_count: 5 })
+        )
+        .mockResolvedValueOnce(ok({ id: 42, slug: 'intro', title: 'Renamed' }))
+        .mockResolvedValueOnce(
+          ok({ id: 42, slug: 'intro', type: 'Doc', format: 'lake', body_lake: lake })
+        );
       await expect(
         runCli(argv('doc', 'update', 'yuque/help', 'intro', '--title', 'Renamed'))
       ).resolves.toBe(0);
-      expect(request).toHaveBeenCalledWith({
+      expect(request).toHaveBeenNthCalledWith(1, {
+        method: 'get',
+        url: '/repos/yuque/help/docs/intro',
+        params: undefined,
+        data: undefined,
+      });
+      expect(request).toHaveBeenNthCalledWith(2, {
         method: 'put',
         url: '/repos/yuque/help/docs/intro',
         params: undefined,
-        data: { title: 'Renamed' },
+        data: { title: 'Renamed', body: lake, format: 'lake' },
+      });
+      expect(request).toHaveBeenNthCalledWith(3, {
+        method: 'get',
+        url: '/repos/yuque/help/docs/intro',
+        params: undefined,
+        data: undefined,
       });
       expect(stdoutText()).toContain('Updated doc yuque/help/intro');
+    });
+
+    it('refuses metadata-only update for Table docs without issuing PUT', async () => {
+      request.mockResolvedValueOnce(
+        ok({ id: 42, slug: 'tbl', type: 'Table', format: 'laketable', body_table: '{}' })
+      );
+      await expect(
+        runCli(argv('doc', 'update', 'yuque/help', 'tbl', '--public', '0'))
+      ).resolves.toBe(2);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(stderrText()).toContain('catalog public');
+    });
+
+    it('errors when post-update verification detects wiped body', async () => {
+      const lake = '<!doctype lake><p>keep me</p>';
+      request
+        .mockResolvedValueOnce(
+          ok({ id: 42, slug: 'intro', type: 'Doc', format: 'lake', body_lake: lake, word_count: 5 })
+        )
+        .mockResolvedValueOnce(ok({ id: 42, slug: 'intro', title: 'Renamed' }))
+        .mockResolvedValueOnce(
+          ok({ id: 42, slug: 'intro', type: 'Doc', format: 'lake', body_lake: '' })
+        );
+      await expect(
+        runCli(argv('doc', 'update', 'yuque/help', 'intro', '--title', 'Renamed'))
+      ).resolves.toBe(1);
+      expect(stderrText()).toContain('Post-update verification failed');
     });
 
     it('rejects an empty update with exit code 2', async () => {

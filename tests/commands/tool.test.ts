@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   createNote: vi.fn(),
   updateToc: vi.fn(),
   getRepo: vi.fn(),
+  getDoc: vi.fn(),
+  updateDoc: vi.fn(),
 }));
 
 vi.mock('yuque-mcp/dist/services/yuque-client.js', () => ({
@@ -19,6 +21,8 @@ vi.mock('yuque-mcp/dist/services/yuque-client.js', () => ({
     createNote = api.createNote;
     updateToc = api.updateToc;
     getRepo = api.getRepo;
+    getDoc = api.getDoc;
+    updateDoc = api.updateDoc;
     constructor(...args: unknown[]) {
       api.created.push(args);
     }
@@ -168,5 +172,46 @@ describe('tool command', () => {
   it('reports unexpected errors with exit 1', async () => {
     api.getRepo.mockRejectedValue(new Error('boom'));
     await expect(run('get-book', '{"repo_id":1}')).resolves.toBe(1);
+  });
+
+  it('guards metadata-only update-doc by preserving body_lake and verifying after write', async () => {
+    const lake = '<!doctype lake><p>preserve</p>';
+    api.getDoc
+      .mockResolvedValueOnce({
+        id: 5,
+        type: 'Doc',
+        format: 'lake',
+        body_lake: lake,
+        word_count: 1,
+      })
+      .mockResolvedValueOnce({ id: 5, type: 'Doc', format: 'lake', body_lake: lake });
+    api.updateDoc.mockResolvedValueOnce({ id: 5, title: 'Renamed', body_lake: lake });
+
+    await expect(
+      run('update-doc', '{"repo_id":"a/b","doc_id":5,"title":"Renamed","public":0}')
+    ).resolves.toBe(0);
+    expect(api.updateDoc).toHaveBeenCalledWith('a/b', 5, {
+      title: 'Renamed',
+      public: 0,
+      body: lake,
+      format: 'lake',
+    });
+    expect(api.getDoc).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses metadata-only update-doc for Table docs and fails on body mismatch', async () => {
+    api.getDoc.mockResolvedValueOnce({ id: 6, type: 'Table', format: 'laketable' });
+    await expect(run('update-doc', '{"repo_id":"a/b","doc_id":6,"public":0}')).resolves.toBe(2);
+    expect(api.updateDoc).not.toHaveBeenCalled();
+
+    const lake = '<!doctype lake><p>preserve</p>';
+    api.getDoc
+      .mockResolvedValueOnce({ id: 7, type: 'Doc', format: 'lake', body_lake: lake, word_count: 1 })
+      .mockResolvedValueOnce({ id: 7, type: 'Doc', format: 'lake', body_lake: '' });
+    api.updateDoc.mockResolvedValueOnce({ id: 7, title: 'Renamed' });
+    await expect(run('update-doc', '{"repo_id":"a/b","doc_id":7,"title":"Renamed"}')).resolves.toBe(
+      1
+    );
+    expect(stderr).toContain('Post-update verification failed');
   });
 });

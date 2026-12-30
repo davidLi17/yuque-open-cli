@@ -6,6 +6,7 @@ import { confirmDestructive } from '../confirm.js';
 import { printJson, printOk, printRecord, printTable } from '../output.js';
 import { parseBookRef } from '../client/book-ref.js';
 import { fetchAllPages } from '../client/paginate.js';
+import { assertBodyPreserved, prepareMetadataOnlyUpdate } from '../client/doc-guard.js';
 import {
   createDoc,
   deleteDoc,
@@ -281,7 +282,9 @@ export function registerDocCommands(program: Command): void {
 
   const update = doc.command('update');
   update
-    .description('Update a doc (only the given fields are changed)')
+    .description(
+      'Update a doc (metadata-only updates auto-preserve original body and verify after write)'
+    )
     .argument('<book>', BOOK_ARG_HELP)
     .argument('<doc>', 'doc slug or id')
     .option('--title <title>', 'doc title')
@@ -298,12 +301,25 @@ export function registerDocCommands(program: Command): void {
           'nothing to update — pass at least one of --title/--slug/--body/--body-file/--format/--public'
         );
       }
-      const updated = await updateDoc(ctx.http, parseBookRef(book), docRef, payload);
+      const bookRef = parseBookRef(book);
+      const label = `${book}/${docRef}`;
+      let preserved: ReturnType<typeof prepareMetadataOnlyUpdate> | undefined;
+      if (payload.body === undefined) {
+        const current = await getDoc(ctx.http, bookRef, docRef);
+        preserved = prepareMetadataOnlyUpdate(current, label);
+        payload.body = preserved.body;
+        payload.format = preserved.format;
+      }
+      const updated = await updateDoc(ctx.http, bookRef, docRef, payload);
+      if (preserved !== undefined) {
+        const verified = await getDoc(ctx.http, bookRef, payload.slug ?? docRef);
+        assertBodyPreserved(verified, preserved, label);
+      }
       if (ctx.json) {
         printJson(updated);
         return;
       }
-      printOk(`Updated doc ${book}/${docRef}`);
+      printOk(`Updated doc ${label}`);
     });
 
   const del = doc.command('delete');

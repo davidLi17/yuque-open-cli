@@ -139,7 +139,7 @@ yuque tool update-doc '{"repo_id":"<namespace>","doc_id":<id returned by create>
 - Add the new material as a new section, or revise the section it belongs to
 - If the new material contradicts what the document says, don't silently replace it — keep both and flag the conflict to the user
 - For substantial revisions, add a dated line such as `> 2026-12-08 更新：补充了 12 月评审结论`
-- A markdown `body` cannot be sent together with `title` / `slug` / `public` in one call; change metadata in a separate call
+- A markdown `body` cannot be sent together with `title` / `slug` / `public` in one call; change metadata in a separate call. When changing metadata alone, `yuque doc update` and `yuque tool update-doc` now automatically read and resend the original `body_lake`/`body` and re-read afterward so the body is not wiped (for `Table`/`Sheet`/`Board` docs, they refuse and you should use `yuque catalog public` or `yuque catalog rename` instead).
 - Sheet (表格) and Table (数据表) documents cannot have their body written — tell the user and offer to create a new document instead
 
 ### Step 5: Place in the TOC

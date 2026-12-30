@@ -604,4 +604,41 @@ describe('extended catalog commands', () => {
     expect(readFileSync(outPath, 'utf8')).toBe('# Hello\n\nBody\n');
     expect(stdout).toContain(outPath);
   });
+
+  it('sets doc/table public visibility, validates level, and errors on mismatch', async () => {
+    const run = createFakeProgram(
+      makeSession((_method, path, body) => {
+        const req = body as { public: number };
+        if (path.endsWith('/999')) {
+          return Promise.resolve({
+            status: 200,
+            url: `https://www.yuque.com${path}`,
+            contentType: 'application/json',
+            json: { data: { id: 999, public: 0 } },
+          });
+        }
+        return Promise.resolve({
+          status: 200,
+          url: `https://www.yuque.com${path}`,
+          contentType: 'application/json',
+          json: { data: { id: 123, public: req.public } },
+        });
+      })
+    );
+
+    expect(await run(['catalog', 'public', '123', '2'])).toBe(2);
+    expect(openCount).toBe(0);
+
+    expect(await run(['catalog', 'public', '123', '1'])).toBe(0);
+    expect(calls[0]).toEqual({
+      method: 'PUT',
+      path: '/api/docs/123',
+      body: { public: 1 },
+    });
+    expect(stdout).toContain('public=1');
+
+    expect(await run(['catalog', 'public', '999', '1'])).toBe(1);
+    expect(stderr).toContain('public=0');
+    expect(stderr).toContain('real-name verification');
+  });
 });

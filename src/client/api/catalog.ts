@@ -254,3 +254,16 @@ export async function exportDocMarkdown(
   }
   return response.text;
 }
+
+/** Update a document's public visibility via web session (`PUT /api/docs/<doc_id>`). */
+export async function setDocPublicStatus(
+  session: BrowserSession,
+  docId: number,
+  publicLevel: 0 | 1
+): Promise<{ data?: { id?: number; public?: number; type?: string; [key: string]: unknown } }> {
+  const path = `/api/docs/${encodeURIComponent(String(docId))}`;
+  const response = await session.request('PUT', path, { public: publicLevel });
+  return assertOkJson(response, session, 'PUT', path) as {
+    data?: { id?: number; public?: number; type?: string; [key: string]: unknown };
+  };
+}

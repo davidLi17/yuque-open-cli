@@ -15,6 +15,7 @@ import {
   renameCatalogNode,
   restoreRecycleItem,
   setBookPinnedDocs,
+  setDocPublicStatus,
   trashCatalogNode,
   type MoveMode,
 } from '../client/api/catalog.js';
@@ -547,6 +548,47 @@ export function registerCatalogCommands(
             ? `Cleared pinned docs for book ${bookId}`
             : `Pinned ${pinnedDocIds.length} doc(s) in book ${bookId}: ${pinnedDocIds.join(', ')}`
         );
+      } finally {
+        await session.close();
+      }
+    });
+
+  const pub = catalog
+    .command('public')
+    .description(
+      'Set doc/table public visibility (0 private, 1 public) via web session without touching body'
+    )
+    .argument('<doc-id>', 'numeric Yuque doc or table id')
+    .argument('<level>', 'visibility level: 0 (private) or 1 (public)')
+    .action(async (docIdArg: string, levelArg: string) => {
+      const docId = parsePositiveInt(docIdArg, '<doc-id>');
+      if (levelArg !== '0' && levelArg !== '1') {
+        throw new UsageError(`<level> must be 0 (private) or 1 (public), got "${levelArg}"`);
+      }
+      const level = Number(levelArg) as 0 | 1;
+      const globalOpts = pub.optsWithGlobals<GlobalWebOptions>();
+
+      const session = await openSession({
+        host: resolveHost(globalOpts.host),
+        timeoutMs: resolveTimeoutMs(globalOpts.timeout),
+      });
+      try {
+        const result = await setDocPublicStatus(session, docId, level);
+        const actual = result.data?.public;
+        if (actual !== undefined && actual !== level) {
+          throw new CliError(
+            `Yuque returned public=${actual} for doc ${docId} instead of ${level}. ` +
+              (level === 1
+                ? 'Making a regular doc internet-public may require real-name verification in Yuque.'
+                : 'Visibility update did not take effect.'),
+            1
+          );
+        }
+        if (globalOpts.json) {
+          printJson(result);
+          return;
+        }
+        printOk(`Set doc ${docId} public=${actual ?? level}`);
       } finally {
         await session.close();
       }
