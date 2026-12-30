@@ -8,7 +8,7 @@ A scriptable toolkit for the [Yuque (语雀)](https://www.yuque.com/) Open API �
 
 [![CI][ci-image]][ci-url] [![npm version][npm-image]][npm-url] [![npm downloads][download-image]][download-url] [![License][license-image]][license-url]
 
-[Quick Start](#quick-start) · [Commands](#commands-33) · [Scripting](#output--scripting) · [Troubleshooting](#troubleshooting) · [中文文档](./README.zh-CN.md)
+[Quick Start](#quick-start) · [Commands](#commands-37) · [Scripting](#output--scripting) · [Troubleshooting](#troubleshooting) · [中文文档](./README.zh-CN.md)
 
 </div>
 
@@ -54,9 +54,9 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 Flags win over env vars, so a one-off `--token` override always works. Site roots are normalized (`/api/v2` is appended automatically); when unset, the host defaults to `https://www.yuque.com`.
 
-## Commands (34)
+## Commands (37)
 
-Each command except `tool` maps to the [Yuque OpenAPI](https://www.yuque.com/yuque/developer/api) — the mapping is locked by a contract test against the vendored spec.
+Each command except `tool` and `catalog *` maps to the [Yuque OpenAPI](https://www.yuque.com/yuque/developer/api) — the mapping is locked by a contract test against the vendored spec.
 
 | Category   | Command                              | Description                                                                        |
 | ---------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
@@ -86,6 +86,9 @@ Each command except `tool` maps to the [Yuque OpenAPI](https://www.yuque.com/yuq
 |            | `resource update <src>`              | Update a board from text or JSON DSL                                               |
 | **TOC**    | `toc get <book>`                     | Print a book's table of contents as a tree                                         |
 |            | `toc update <book>`                  | Append, prepend, edit, or remove a TOC node                                        |
+| **Catalog**| `catalog list <book-id>`             | List catalog nodes (uuid, level, parent) via ego-browser web login                 |
+|            | `catalog move <book-id> <node-uuid>` | Move a doc across books or into a group via ego-browser web login                  |
+|            | `catalog batch-move <manifest>`      | Batch move from a JSON manifest with dry-run, resume, and stop-on-failure          |
 | **Groups** | `group members <login>`              | List members of a group                                                            |
 |            | `group member set <login> <user>`    | Add a member or change their role                                                  |
 |            | `group member remove <login> <user>` | Remove a member — asks for confirmation                                            |
@@ -111,6 +114,23 @@ yuque tool update-doc '{"repo_id":"team/handbook","doc_id":123}' --body-file dra
 Arguments can also come from `--args-file <path>`; both file flags accept `-` for stdin. Results are always JSON on stdout. Tools never ask for confirmation, and requests are not retried.
 
 Six agent skills built on these tools are in [skills/](./skills), adapted from the official [Yuque AI Ecosystem](https://yuque.github.io/yuque-ecosystem/) skills to call the CLI instead of MCP.
+
+## Web-session catalog commands
+
+The official Open API cannot move documents across books. `yuque catalog` reuses your existing ego lite web login via `ego-browser` (no API token needed, and cookies are never exported, saved, or printed):
+
+```bash
+yuque catalog list 87149257
+yuque catalog move 58402406 ZEkZnErf8R1FsAse --target-book 56684116 --target-uuid <group-uuid> --with-children
+yuque catalog batch-move plan.json --dry-run
+yuque catalog batch-move plan.json --results plan.results.jsonl --delay 500
+```
+
+Each item in the JSON array manifest accepts `book_id` and `node_uuid` (required), plus optional `id`, `target_book_id` (defaults to `book_id`), `target_uuid` (defaults to `null` for book root), `action` (defaults to `prependChild`), `with_children` (defaults to `false`), and `insert_to_catalog` (defaults to `true`).
+
+- `--dry-run` validates the manifest and shows planned moves without opening the browser or writing results.
+- Results are appended line by line to `<manifest>.results.jsonl` (or `--results`). Re-running skips completed items (`status: "ok"`) and retries unfinished or failed ones.
+- On error, rate limit (`429`, exit `5`), or missing login / verification (`401`/`403`/redirect, exit `3`), the command stops immediately and reports which item stopped so you can fix the issue and resume.
 
 ## Output & scripting
 

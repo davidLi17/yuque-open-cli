@@ -166,6 +166,85 @@
       ]
     },
     {
+      "path": "catalog batch-move",
+      "description": "Batch move catalog nodes from a JSON manifest with dry-run and resume",
+      "arguments": [
+        {
+          "name": "manifest",
+          "required": true,
+          "description": "path to JSON array manifest of move items",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--delay <ms>",
+          "description": "delay in ms between consecutive moves (default: 0)",
+          "defaultValue": "0"
+        },
+        {
+          "flags": "--dry-run",
+          "description": "print planned requests without executing moves",
+          "defaultValue": false
+        },
+        {
+          "flags": "--results <path>",
+          "description": "JSONL results file path (default: <manifest>.results.jsonl)"
+        }
+      ]
+    },
+    {
+      "path": "catalog list",
+      "description": "List catalog nodes of a book with uuid, level, parent_uuid, and doc_id",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "numeric Yuque book id",
+          "variadic": false
+        }
+      ],
+      "options": []
+    },
+    {
+      "path": "catalog move",
+      "description": "Move a single catalog node to another book or parent node",
+      "arguments": [
+        {
+          "name": "book-id",
+          "required": true,
+          "description": "source book numeric id",
+          "variadic": false
+        },
+        {
+          "name": "node-uuid",
+          "required": true,
+          "description": "source catalog node uuid (from `yuque catalog list`)",
+          "variadic": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--action <action>",
+          "description": "move action (default: prependChild)",
+          "defaultValue": "prependChild"
+        },
+        {
+          "flags": "--target-book <id>",
+          "description": "target book numeric id (defaults to source <book-id>)"
+        },
+        {
+          "flags": "--target-uuid <uuid>",
+          "description": "target group or doc uuid (omit to move to book root)"
+        },
+        {
+          "flags": "--with-children",
+          "description": "also move child nodes (default: false)",
+          "defaultValue": false
+        }
+      ]
+    },
+    {
       "path": "doc create",
       "description": "Create a doc in a book",
       "arguments": [

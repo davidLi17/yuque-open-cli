@@ -12,6 +12,7 @@ import { registerStatsCommands } from './commands/stats.js';
 import { registerNoteCommands } from './commands/note.js';
 import { registerResourceCommands } from './commands/resource.js';
 import { registerToolCommands } from './commands/tool.js';
+import { registerCatalogCommands } from './commands/catalog.js';
 
 const require = createRequire(import.meta.url);
 const { version: VERSION } = require('../package.json') as { version: string };
@@ -47,6 +48,7 @@ export function buildProgram(): Command {
   registerNoteCommands(program);
   registerResourceCommands(program);
   registerToolCommands(program);
+  registerCatalogCommands(program);
   return program;
 }
 

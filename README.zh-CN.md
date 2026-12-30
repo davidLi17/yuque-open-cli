@@ -8,7 +8,7 @@
 
 [![CI][ci-image]][ci-url] [![npm version][npm-image]][npm-url] [![npm downloads][download-image]][download-url] [![License][license-image]][license-url]
 
-[快速开始](#快速开始) · [命令列表](#命令列表33-个) · [脚本化](#输出与脚本化) · [常见问题](#常见问题) · [English](./README.md)
+[快速开始](#快速开始) · [命令列表](#命令列表37-个) · [脚本化](#输出与脚本化) · [常见问题](#常见问题) · [English](./README.md)
 
 </div>
 
@@ -54,9 +54,9 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 
 命令行参数优先于环境变量，随手 `--token` 覆盖一次总是生效。站点地址会自动规范化（自动补 `/api/v2`）；不设置时默认 `https://www.yuque.com`。
 
-## 命令列表（34 个）
+## 命令列表（37 个）
 
-除 `tool` 外，每条命令都对应[语雀 OpenAPI](https://www.yuque.com/yuque/developer/api) —— 映射关系由契约测试锁定在内置规格文件上。
+除 `tool` 和 `catalog *` 外，每条命令都对应[语雀 OpenAPI](https://www.yuque.com/yuque/developer/api) —— 映射关系由契约测试锁定在内置规格文件上。
 
 | 分类       | 命令                                 | 说明                                                               |
 | ---------- | ------------------------------------ | ------------------------------------------------------------------ |
@@ -86,6 +86,9 @@ YUQUE_TOKEN=YOUR_TOKEN npx yuque-open-cli auth status
 |            | `resource update <src>`              | 使用文本或 JSON DSL 更新画板                                       |
 | **目录**   | `toc get <book>`                     | 以树形输出知识库目录                                               |
 |            | `toc update <book>`                  | 追加、头插、编辑或删除目录节点                                     |
+| **跨库目录** | `catalog list <book-id>`           | 借用 ego-browser 网页登录读取目录节点（uuid、层级、父节点）        |
+|            | `catalog move <book-id> <node-uuid>` | 借用 ego-browser 网页登录移动单篇文档（支持跨库、分组、子文档）    |
+|            | `catalog batch-move <manifest>`      | 按 JSON 清单批量移动，支持预演、逐条记录、中断续跑和失败停止       |
 | **团队**   | `group members <login>`              | 列出团队成员                                                       |
 |            | `group member set <login> <user>`    | 添加成员或调整角色                                                 |
 |            | `group member remove <login> <user>` | 移除成员 —— 需要确认                                               |
@@ -111,6 +114,23 @@ yuque tool update-doc '{"repo_id":"team/handbook","doc_id":123}' --body-file dra
 参数也可以用 `--args-file <path>` 从文件读取；两个文件参数都支持用 `-` 读标准输入。结果始终以 JSON 输出到标准输出。工具不会要求确认，请求也不会自动重试。
 
 [skills/](./skills) 里有 6 个基于这些工具的 Agent Skill，改自 官方[语雀 AI 生态](https://yuque.github.io/yuque-ecosystem/)的 Skill，调用方式由 MCP 换成了 CLI。
+
+## 网页登录目录命令
+
+官方 Open API 不支持跨库移动文档。`yuque catalog` 通过本机 `ego-browser` 直接借用 ego lite 里已有的语雀网页登录，不需要 API Token，也不会导出、保存或打印 cookie：
+
+```bash
+yuque catalog list 87149257
+yuque catalog move 58402406 ZEkZnErf8R1FsAse --target-book 56684116 --target-uuid <group-uuid> --with-children
+yuque catalog batch-move plan.json --dry-run
+yuque catalog batch-move plan.json --results plan.results.jsonl --delay 500
+```
+
+清单文件为 JSON 数组，每项必填 `book_id`、`node_uuid`，可选 `id`、`target_book_id`（默认同源库 `book_id`）、`target_uuid`（默认 `null`，即目标库根目录）、`action`（默认 `prependChild`）、`with_children`（默认 `false`）、`insert_to_catalog`（默认 `true`）。
+
+- `--dry-run` 只校验清单并输出待执行计划，不打开浏览器也不写结果文件。
+- 每条执行结果即时追加写入 `<manifest>.results.jsonl`（可用 `--results` 指定）。重跑时会跳过已完成项（`status: "ok"`），从中断处继续。
+- 遇到失败、限流（`429`，退出码 `5`）或未登录 / 需要验证（退出码 `3`）时立即停止，并说明停在哪一条，方便排查后重跑续上。
 
 ## 输出与脚本化
 

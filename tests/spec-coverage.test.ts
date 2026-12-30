@@ -49,6 +49,9 @@ const EXPECTED_LEAF_COMMANDS = [
   'resource get',
   'resource create',
   'resource update',
+  'catalog list',
+  'catalog move',
+  'catalog batch-move',
   'tool',
 ].sort();
 
@@ -119,8 +122,11 @@ describe('spec coverage contract', () => {
   it('every leaf command traces back to a spec operation', () => {
     const mapped = new Set(mappedCommands());
     // `tool` bridges to yuque-mcp, whose own contract tests pin its operations.
+    // `catalog *` call Yuque web-session catalog endpoints via ego-browser rather than OpenAPI v2.
+    const webCatalogCommands = new Set(['catalog list', 'catalog move', 'catalog batch-move']);
     const orphans = registeredLeaves.filter(
-      (commandPath) => commandPath !== 'tool' && !mapped.has(commandPath)
+      (commandPath) =>
+        commandPath !== 'tool' && !webCatalogCommands.has(commandPath) && !mapped.has(commandPath)
     );
     expect(orphans).toEqual([]);
   });
